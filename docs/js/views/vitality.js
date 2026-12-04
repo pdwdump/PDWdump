@@ -146,7 +146,7 @@ export function createVitalityView(ctx, nav) {
     el.innerHTML = `
       <div class="view-header">
         <div>
-          <h1 class="view-title">Platform Vitality &amp; Longitudinal Trends</h1>
+          <h1 class="view-title">Macro Trends</h1>
           <div class="view-sub">Weekly activity, participant counts, engagement averages, and ordinary least-squares trendlines.</div>
         </div>
         <div class="seg-bar" id="vitTabBar">
@@ -217,7 +217,7 @@ export function createVitalityView(ctx, nav) {
               <div class="card-sub">Weekly mean post peak score (with OLS linear regression) alongside mean comment score</div>
             </div>
             <div style="display:flex;gap:6px">
-              <button class="btn btn-sm" id="vitGoPosts">Top Posts →</button>
+              <button class="btn btn-sm" id="vitGoPosts">Timespan Explorer →</button>
               <button class="btn btn-sm" id="vitGoCmts">Top Comments →</button>
             </div>
           </div>
@@ -225,7 +225,7 @@ export function createVitalityView(ctx, nav) {
         </div>
       `;
       renderScoreDecayChart("vitScoreChart", spanWeeks.length ? spanWeeks : weeks);
-      body.querySelector("#vitGoPosts").addEventListener("click", () => nav?.go?.("posts"));
+      body.querySelector("#vitGoPosts").addEventListener("click", () => nav?.go?.("daily"));
       body.querySelector("#vitGoCmts").addEventListener("click", () => nav?.go?.("comments"));
     } else {
       body.innerHTML = `

@@ -65,8 +65,9 @@ export function renderHourlyChart(canvasId, hourly) {
   const opts = baseOpts();
   opts.scales.y1 = {
     position: "right",
+    beginAtZero: true,
     grid: { drawOnChartArea: false },
-    ticks: { color: "#f59e0b", font: { family: "'IBM Plex Mono', monospace", size: 10 }, stepSize: 1 },
+    ticks: { color: "#fb7185", font: { family: "'IBM Plex Mono', monospace", size: 10 }, precision: 0 },
   };
   return renderChart(canvasId, {
     type: "bar",
@@ -76,7 +77,7 @@ export function renderHourlyChart(canvasId, hourly) {
         {
           label: "Comments",
           data: hourly.comments,
-          backgroundColor: "rgba(34, 211, 238, 0.35)",
+          backgroundColor: "rgba(34, 211, 238, 0.30)",
           borderColor: "#22d3ee",
           borderWidth: 1,
           yAxisID: "y",
@@ -84,36 +85,34 @@ export function renderHourlyChart(canvasId, hourly) {
         {
           label: "Posts",
           data: hourly.posts,
-          backgroundColor: "rgba(167, 139, 250, 0.45)",
+          backgroundColor: "rgba(167, 139, 250, 0.42)",
           borderColor: "#a78bfa",
           borderWidth: 1,
           yAxisID: "y",
         },
         {
           type: "line",
-          label: "Stickies placed",
+          label: "Comment Removals",
+          data: hourly.removals || Array(24).fill(0),
+          borderColor: "#fb7185",
+          backgroundColor: "rgba(251, 113, 133, 0.16)",
+          fill: true,
+          tension: 0.25,
+          pointRadius: 3,
+          borderWidth: 2,
+          yAxisID: "y1",
+        },
+        {
+          type: "line",
+          label: "Stickies Placed",
           data: hourly.stickies,
           borderColor: "#f59e0b",
           backgroundColor: "#f59e0b",
           tension: 0.25,
-          pointRadius: 3,
+          pointRadius: 2.5,
+          borderDash: [4, 3],
           yAxisID: "y1",
         },
-        ...(hourly.removals
-          ? [
-              {
-                type: "line",
-                label: "Comment Removals",
-                data: hourly.removals,
-                borderColor: "#fb7185",
-                backgroundColor: "rgba(251, 113, 133, 0.14)",
-                fill: true,
-                tension: 0.25,
-                pointRadius: 2.5,
-                yAxisID: "y1",
-              },
-            ]
-          : []),
       ],
     },
     options: opts,

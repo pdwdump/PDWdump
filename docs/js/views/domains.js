@@ -7,6 +7,7 @@ export function createDomainsView(ctx, nav) {
     tab: "x_handles", // x_handles | domains | shills
     query: "",
     sortBy: "posts",
+    sortDir: -1,
   };
   let container = null;
   function getSubtabs() {
@@ -81,16 +82,7 @@ export function createDomainsView(ctx, nav) {
             <button class="seg-btn ${state.tab === "domains" ? "active" : ""}" data-tab="domains">Top Domains (Top 80)</button>
             <button class="seg-btn ${state.tab === "shills" ? "active" : ""}" data-tab="shills">Single-Source Feeders &amp; Shills</button>
           </div>
-          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-            <input id="domSearch" class="input" type="search" placeholder="Filter @handle / domain / user…" value="${esc(state.query)}" />
-            <select id="domSort" class="input">
-              <option value="posts" ${state.sortBy === "posts" ? "selected" : ""}>Sort: Volume</option>
-              <option value="stickies" ${state.sortBy === "stickies" ? "selected" : ""}>Sort: Stickies</option>
-              <option value="sticky_pct" ${state.sortBy === "sticky_pct" ? "selected" : ""}>Sort: Sticky %</option>
-              <option value="top_author_pct" ${state.sortBy === "top_author_pct" ? "selected" : ""}>Sort: Single-Pusher %</option>
-              <option value="avg_score" ${state.sortBy === "avg_score" ? "selected" : ""}>Sort: Avg Score</option>
-            </select>
-          </div>
+          <input id="domSearch" class="input" type="search" placeholder="Filter @handle / domain / user…" value="${esc(state.query)}" />
         </div>
         <div id="domTabBody"></div>
       </div>
@@ -104,19 +96,24 @@ export function createDomainsView(ctx, nav) {
         let rows = domData.top_x_handles.filter(
           (x) => !q || x.handle.toLowerCase().includes(q) || x.top_author.toLowerCase().includes(q)
         );
-        rows = [...rows].sort((a, b) => (b[state.sortBy] || 0) - (a[state.sortBy] || 0));
+        rows = [...rows].sort((a, b) => state.sortDir * ((a[state.sortBy] || 0) - (b[state.sortBy] || 0)));
+        const dth = (k, lbl) => {
+          const act = state.sortBy === k;
+          const arr = act ? (state.sortDir === -1 ? " ↓" : " ↑") : "";
+          return `<th class="num sortable ${act ? "sorted" : ""}" data-dsort="${k}">${lbl}${arr}</th>`;
+        };
         tb.innerHTML = `<div id="domStatus" class="mono muted" style="font-size:11.5px;margin-bottom:8px"></div>
         <div class="table-wrap"><table class="data">
           <thead>
             <tr>
               <th>X @Handle</th>
-              <th class="num">Posts</th>
-              <th class="num">Stickies</th>
-              <th class="num">Sticky %</th>
-              <th class="num">Avg Score</th>
-              <th class="num">PDW Submitters</th>
+              ${dth("posts", "Posts")}
+              ${dth("stickies", "Stickies")}
+              ${dth("sticky_pct", "Sticky %")}
+              ${dth("avg_score", "Avg Score")}
+              ${dth("unique_authors", "PDW Submitters")}
               <th>Top PDW Submitter</th>
-              <th class="num">Top Pusher Share</th>
+              ${dth("top_author_pct", "Top Pusher Share")}
             </tr>
           </thead>
           <tbody id="domTbody"></tbody>
@@ -142,20 +139,25 @@ export function createDomainsView(ctx, nav) {
         let rows = domData.top_domains.filter(
           (d) => !q || d.domain.toLowerCase().includes(q) || d.top_author.toLowerCase().includes(q)
         );
-        rows = [...rows].sort((a, b) => (b[state.sortBy] || 0) - (a[state.sortBy] || 0));
+        rows = [...rows].sort((a, b) => state.sortDir * ((a[state.sortBy] || 0) - (b[state.sortBy] || 0)));
+        const dth = (k, lbl) => {
+          const act = state.sortBy === k;
+          const arr = act ? (state.sortDir === -1 ? " ↓" : " ↑") : "";
+          return `<th class="num sortable ${act ? "sorted" : ""}" data-dsort="${k}">${lbl}${arr}</th>`;
+        };
         tb.innerHTML = `<div id="domStatus" class="mono muted" style="font-size:11.5px;margin-bottom:8px"></div>
         <div class="table-wrap"><table class="data">
           <thead>
             <tr>
               <th>Domain</th>
               <th>Category</th>
-              <th class="num">Posts</th>
-              <th class="num">Stickies</th>
-              <th class="num">Sticky %</th>
-              <th class="num">Avg Score</th>
-              <th class="num">Submitters</th>
+              ${dth("posts", "Posts")}
+              ${dth("stickies", "Stickies")}
+              ${dth("sticky_pct", "Sticky %")}
+              ${dth("avg_score", "Avg Score")}
+              ${dth("unique_authors", "Submitters")}
               <th>Top Submitter</th>
-              <th class="num">Top Share</th>
+              ${dth("top_author_pct", "Top Share")}
             </tr>
           </thead>
           <tbody id="domTbody"></tbody>
@@ -221,6 +223,17 @@ export function createDomainsView(ctx, nav) {
           </tbody>
         </table></div>`;
       }
+      tb.querySelectorAll("th[data-dsort]").forEach((hdr) => {
+        hdr.addEventListener("click", () => {
+          const k = hdr.dataset.dsort;
+          if (state.sortBy === k) state.sortDir *= -1;
+          else {
+            state.sortBy = k;
+            state.sortDir = -1;
+          }
+          renderBody();
+        });
+      });
     };
 
     el.querySelectorAll("#domTabBar .seg-btn").forEach((b) => {
@@ -233,10 +246,6 @@ export function createDomainsView(ctx, nav) {
     });
     el.querySelector("#domSearch").addEventListener("input", (e) => {
       state.query = e.target.value;
-      renderBody();
-    });
-    el.querySelector("#domSort").addEventListener("change", (e) => {
-      state.sortBy = e.target.value;
       renderBody();
     });
 

@@ -93,6 +93,14 @@ export function loadAuthorRole(roleKey) {
   return fetchJSON(`data/authors/${roleKey}.json`);
 }
 
+export function loadAuthorSorted(colKey) {
+  return fetchJSON(`data/authors/sorted/${colKey}.json`);
+}
+
+export function loadCliqueExchanges() {
+  return fetchJSON("data/clique_exchanges.json");
+}
+
 export async function loadAuthorByName(name) {
   const bk = authorHashBucket(name);
   const bucket = await fetchJSON(`data/authors/by_hash/${bk}.json`);
@@ -275,11 +283,24 @@ export function manyRemovalsBadge(prof) {
 export function agePill(joined) {
   if (!joined) return `<span class="muted">—</span>`;
   const s = String(joined).trim();
-  let cls = "age-og";
-  if (/^\d+(h|d|w)$/.test(s)) cls = "age-new";
-  else if (/^\d+(M|mo)$/.test(s)) cls = "age-young";
-  else if (/^[12]y$/.test(s)) cls = "age-mid";
-  else if (/^[34]y$/.test(s)) cls = "age-vet";
+  let cls = "age-y6";
+  const mDay = /^(\d+)(h|d|w)$/.exec(s);
+  const mMon = /^(\d+)(M|mo)$/.exec(s);
+  const mYr = /^(\d+)y$/.exec(s);
+  if (mDay) {
+    cls = "age-d";
+  } else if (mMon) {
+    const n = parseInt(mMon[1], 10);
+    cls = n <= 3 ? "age-m1" : n <= 6 ? "age-m6" : "age-m12";
+  } else if (mYr) {
+    const y = parseInt(mYr[1], 10);
+    if (y <= 1) cls = "age-y1";
+    else if (y === 2) cls = "age-y2";
+    else if (y === 3) cls = "age-y3";
+    else if (y === 4) cls = "age-y4";
+    else if (y === 5) cls = "age-y5";
+    else cls = "age-y6";
+  }
   return `<span class="age-pill ${cls}" title="Scraped account age: ${esc(s)}">${esc(s)}</span>`;
 }
 
@@ -288,8 +309,16 @@ export function tzPill(tz) {
   if (tz === "24/7") return `<span class="tz-pill tz-247" title="Flat 24/7 activity — no clear sleep trough">24/7</span>`;
   const m = /^GMT([+-]?\d+)$/.exec(tz);
   const off = m ? parseInt(m[1], 10) : null;
-  const isUS = off !== null && off >= -10 && off <= -4;
-  return `<span class="tz-pill ${isUS ? "tz-us" : "tz-nonus"}" title="Estimated from 7-hour sleep trough midpoint (~04:00 local)">${esc(tz)}</span>`;
+  let cls = "tz-asia";
+  let reg = "Asia / Pacific";
+  if (off !== null && off >= -10 && off <= -3) {
+    cls = "tz-americas";
+    reg = "Americas";
+  } else if (off !== null && off >= -2 && off <= 3) {
+    cls = "tz-europe";
+    reg = "Europe / Africa";
+  }
+  return `<span class="tz-pill ${cls}" title="${reg} — estimated from 7h sleep trough midpoint (~04:00 local)">${esc(tz)}</span>`;
 }
 
 // Reusable client-side paginated endless scroll (IntersectionObserver) for tables and card lists

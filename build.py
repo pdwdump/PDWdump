@@ -125,6 +125,7 @@ def main() -> None:
     json_bytes += _write_json(args.out / "posts_hub.json", exports["posts_hub"])
     json_bytes += _write_json(args.out / "comments_hub.json", exports["comments_hub"])
     json_bytes += _write_json(args.out / "ops.json", exports["ops"])
+    json_bytes += _write_json(args.out / "clique_exchanges.json", exports["clique_exchanges"])
 
     # Remove legacy monolithic authors.json if present
     legacy_authors = args.out / "authors.json"
@@ -151,15 +152,16 @@ def main() -> None:
         chunk = all_by_vol[p_idx * page_size : (p_idx + 1) * page_size]
         json_bytes += _write_json(authors_dir / "pages" / f"{p_idx}.json", chunk)
 
-    # Dedicated small role/view shards so subtabs never download all 6,385 users
+    # Dedicated small role/view shards so EVERY taxonomy badge is viewable in User Directory without downloading 6 MB!
     role_shards = {
         "modpet": [a for a in all_by_vol if a.get("tier") == "modpet" or "modpet" in a.get("tags", [])],
+        "manip": [a for a in all_by_vol if a.get("tier") == "manip" or "manip" in a.get("tags", []) or a.get("vote_score", 0) >= 55],
         "shadow": [a for a in all_by_vol if a.get("tier") == "shadow" or "shadow" in a.get("tags", [])],
         "power": [a for a in all_by_vol if a.get("tier") == "power"],
         "bots_shills": [
             a for a in all_by_vol
-            if a.get("tier") in ("bot", "shill", "manip")
-            or any(t in ("bot", "shill", "manip") for t in a.get("tags", []))
+            if a.get("tier") in ("bot", "shill")
+            or any(t in ("bot", "shill") for t in a.get("tags", []))
             or a.get("bot_score", 0) >= 35
             or a.get("shill_score", 0) >= 25
             or a.get("dup_pct", 0) >= 14
@@ -180,6 +182,22 @@ def main() -> None:
     }
     for r_key, r_list in role_shards.items():
         json_bytes += _write_json(authors_dir / f"{r_key}.json", r_list)
+
+    # Pre-sorted global top-150 shards per column so clicking ANY column header in All Users sorts across ALL 6,396 users!
+    sort_specs = {
+        "bot_score": lambda a: (a.get("bot_score", 0), a.get("entropy", 0), a.get("comments", 0)),
+        "rem_score": lambda a: (a.get("rem_score", 0), a.get("removed", 0)),
+        "shill_score": lambda a: (a.get("shill_score", 0), a.get("posts", 0) + a.get("comments", 0)),
+        "posts": lambda a: (a.get("posts", 0), a.get("stickies", 0)),
+        "stickies": lambda a: (a.get("stickies", 0), a.get("posts", 0)),
+        "comments": lambda a: (a.get("comments", 0), a.get("cmts_per_day", 0)),
+        "cmts_per_day": lambda a: (a.get("cmts_per_day", 0), a.get("comments", 0)),
+        "rem_rate": lambda a: (a.get("rem_rate", 0) if a.get("comments", 0) >= 25 else 0, a.get("removed", 0)),
+        "vote_score": lambda a: (a.get("vote_score", 0), a.get("silent_boosts", 0) + a.get("flat_jumps", 0)),
+    }
+    for skey, sfn in sort_specs.items():
+        top_sorted = sorted(compact_authors, key=sfn, reverse=True)[:150]
+        json_bytes += _write_json(authors_dir / "sorted" / f"{skey}.json", top_sorted)
 
     # 64 hash buckets for single-user drawer lookups (~95 KB raw / ~12 KB gz each)
     hash_buckets: dict[str, dict[str, dict]] = {}

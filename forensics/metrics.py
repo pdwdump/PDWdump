@@ -84,99 +84,59 @@ _NON_ALNUM_TRANS = str.maketrans(
 # Curated ~72 merged, high-signal narrative & sentiment terms across 10 buckets.
 # Similar & low-frequency terms are merged so every row has strong weekly signal.
 # Format: (Display Label, Bucket, exact_words_tuple, prefix_stems_tuple, multi_word_phrases_tuple)
+# Consolidated, high-signal Narrative & Sentiment Pulse terms (6 tight categories, all >=2,000 mentions + Hegseth)
 NARRATIVE_TERMS: list[tuple[str, str, tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = [
-    # 1. Trump & Admin
-    ("Trump / GEOTUS", "Trump & Admin", ("trump", "trumps", "geotus"), (), ()),
-    ("Vance", "Trump & Admin", ("vance", "jdvance"), (), ("jd vance",)),
-    ("Rubio", "Trump & Admin", ("rubio",), (), ()),
-    ("DeSantis", "Trump & Admin", ("desantis",), (), ()),
-    ("Stephen Miller", "Trump & Admin", (), (), ("stephen miller",)),
-    ("Hegseth", "Trump & Admin", ("hegseth",), (), ()),
-    ("Kash / Blanche", "Trump & Admin", ("kash", "blanche"), (), ("kash patel", "todd blanche")),
-    ("RFK", "Trump & Admin", ("rfk", "rfkjr"), (), ("rfk jr", "robert kennedy")),
-    ("Ballroom", "Trump & Admin", ("ballroom", "ballrooms"), (), ()),
-    ("Reflecting Pool", "Trump & Admin", (), (), ("reflecting pool",)),
-    ("Arch", "Trump & Admin", ("arch", "arches"), (), ("triumphal arch",)),
+    # 1. Politics & Factions
+    ("Trump / GEOTUS", "Politics & Factions", ("trump", "trumps", "geotus"), (), ()),
+    ("Vance / Rubio", "Politics & Factions", ("vance", "jdvance", "rubio"), (), ("jd vance",)),
+    ("Hegseth", "Politics & Factions", ("hegseth",), (), ()),
+    ("MAGA / America First", "Politics & Factions", ("maga", "magas", "americafirst"), (), ("america first",)),
+    ("RINO / Uniparty", "Politics & Factions", ("rino", "rinos", "uniparty"), (), ("uni party",)),
+    ("Thune / Speaker Johnson", "Politics & Factions", ("thune",), (), ("speaker johnson", "mike johnson")),
+    ("Massie", "Politics & Factions", ("massie",), (), ()),
+    ("Tucker", "Politics & Factions", ("tucker",), (), ("tucker carlson",)),
 
-    # 2. Right-Wing Factions
-    ("MAGA / America First", "Right-Wing Factions", ("maga", "magas", "americafirst"), (), ("america first",)),
-    ("RINO / Uniparty", "Right-Wing Factions", ("rino", "rinos", "uniparty"), (), ("uni party",)),
-    ("Thune / Speaker Johnson", "Right-Wing Factions", ("thune",), (), ("speaker johnson", "mike johnson")),
-    ("Massie", "Right-Wing Factions", ("massie",), (), ()),
-    ("Bannon", "Right-Wing Factions", ("bannon",), (), ()),
-    ("Tucker", "Right-Wing Factions", ("tucker",), (), ("tucker carlson",)),
-    ("Fuentes", "Right-Wing Factions", ("fuentes",), (), ("nick fuentes",)),
+    # 2. Opponents & Culture
+    ("Democrats", "Opponents & Culture", ("dem", "dems", "democrat", "democrats", "democratic"), (), ()),
+    ("Leftists / Commies", "Opponents & Culture", ("leftist", "leftists", "libtard", "libtards", "commie", "commies", "communist", "communists", "communism"), (), ()),
+    ("Antifa / Fake News", "Opponents & Culture", ("antifa", "fakenews"), (), ("fake news",)),
+    ("Soros / Globalists", "Opponents & Culture", ("soros", "globalist", "globalists", "globalism", "wef", "davos"), (), ()),
+    ("Mamdani", "Opponents & Culture", ("mamdani",), (), ()),
+    ("Christian", "Opponents & Culture", ("christian", "christians", "christianity", "christ"), (), ()),
+    ("Trans / DEI", "Opponents & Culture", ("trans", "transgender", "tranny", "trannies", "dei"), (), ()),
 
-    # 3. Opponents
-    ("Democrats", "Opponents", ("dem", "dems", "democrat", "democrats", "democratic"), (), ()),
-    ("Leftists / Commies", "Opponents", ("leftist", "leftists", "libtard", "libtards", "commie", "commies", "communist", "communists", "communism"), (), ()),
-    ("Newsom", "Opponents", ("newsom", "newscum"), (), ()),
-    ("AOC", "Opponents", ("aoc",), (), ("ocasio cortez",)),
-    ("Mamdani", "Opponents", ("mamdani",), (), ()),
-    ("Schumer / Jeffries", "Opponents", ("schumer", "jeffries"), (), ("hakeem jeffries",)),
-    ("Antifa", "Opponents", ("antifa",), (), ()),
-    ("Soros", "Opponents", ("soros",), (), ()),
-    ("Fake News", "Opponents", ("fakenews",), (), ("fake news",)),
+    # 3. Elections & Institutions
+    ("Midterms / 2028", "Elections & Institutions", ("midterm", "midterms", "turnout", "2028"), (), ()),
+    ("Election Fraud / Mail-in", "Elections & Institutions", ("rigged", "rigging", "mailin", "redistricting", "gerrymander", "gerrymandering"), (), ("stolen election", "election was stolen", "voter fraud", "election fraud", "mail in")),
+    ("Voter ID / SAVE Act", "Elections & Institutions", ("voterid",), (), ("voter id", "save act")),
+    ("SCOTUS / Shutdown", "Elections & Institutions", ("scotus", "alito", "shutdown", "shutdowns", "filibuster", "filibustering", "lameduck", "reconciliation"), (), ("supreme court", "shut down", "lame duck")),
+    ("Impeachment", "Elections & Institutions", ("impeach", "impeached", "impeachment", "impeaching"), (), ()),
+    ("Deep State / FBI / J6", "Elections & Institutions", ("deepstate", "fbi", "j6", "j6ers", "j6er"), (), ("deep state", "jan 6", "january 6")),
+    ("Epstein / Vaccine", "Elections & Institutions", ("epstein", "vax", "vaxx", "vaxxed", "jab", "mrna"), ("vaccin",), ()),
 
-    # 4. Elections
-    ("Midterms / Turnout", "Elections", ("midterm", "midterms", "turnout"), (), ()),
-    ("Election Fraud / Rigged", "Elections", ("rigged", "rigging"), (), ("stolen election", "election was stolen", "voter fraud", "election fraud")),
-    ("Voter ID / SAVE Act", "Elections", ("voterid",), (), ("voter id", "save act")),
-    ("Mail-in / Redistricting", "Elections", ("mailin", "redistricting", "gerrymander", "gerrymandering"), (), ("mail in",)),
-    ("2028", "Elections", ("2028",), (), ()),
-
-    # 5. Congress & Courts
-    ("Shutdown / Filibuster", "Congress & Courts", ("shutdown", "shutdowns", "filibuster", "filibustering", "lameduck", "reconciliation"), (), ("shut down", "lame duck")),
-    ("Impeachment", "Congress & Courts", ("impeach", "impeached", "impeachment", "impeaching"), (), ()),
-    ("SCOTUS / Alito", "Congress & Courts", ("scotus", "alito"), (), ("supreme court",)),
-    ("Activist Judge", "Congress & Courts", (), (), ("activist judge", "activist judges")),
-    ("Executive Order / Stock Ban", "Congress & Courts", ("eos",), (), ("executive order", "executive orders", "stock ban", "stock trading ban")),
-
-    # 6. Immigration
-    ("Deportations / Remigration", "Immigration", ("remigration", "remigrate"), ("deport",), ()),
+    # 4. Immigration
     ("Illegals / Asylum", "Immigration", ("illegal", "illegals", "asylum"), (), ("illegal alien", "illegal aliens")),
-    ("ICE", "Immigration", ("ice",), (), ("ice raid", "ice raids")),
-    ("Border / Sanctuary", "Immigration", ("border", "borders"), (), ("sanctuary city", "sanctuary cities", "sanctuary state")),
-    ("H1B / Birthright", "Immigration", ("h1b", "h1bs", "birthright"), (), ("h 1b", "birthright citizenship")),
-    ("Somali", "Immigration", ("somali", "somalis", "somalia", "somalian"), (), ()),
+    ("Deportations / Remigration", "Immigration", ("remigration", "remigrate"), ("deport",), ()),
+    ("ICE / Border", "Immigration", ("ice", "border", "borders"), (), ("ice raid", "ice raids", "sanctuary city", "sanctuary cities", "sanctuary state")),
+    ("H1B / Birthright / Somali", "Immigration", ("h1b", "h1bs", "birthright", "somali", "somalis", "somalia", "somalian"), (), ("h 1b", "birthright citizenship")),
 
-    # 7. Foreign Policy
-    ("Iran", "Foreign Policy", ("iran", "iranian", "iranians"), (), ()),
+    # 5. Foreign Policy
     ("Israel / Netanyahu", "Foreign Policy", ("israel", "israeli", "israelis", "netanyahu", "bibi"), (), ()),
     ("AIPAC / Zionist", "Foreign Policy", ("aipac",), ("zionis",), ()),
-    ("Ukraine", "Foreign Policy", ("ukraine", "ukrainian", "ukrainians", "zelensky", "zelenskyy"), (), ()),
+    ("Iran", "Foreign Policy", ("iran", "iranian", "iranians"), (), ()),
     ("China", "Foreign Policy", ("china", "chinese", "ccp"), (), ()),
     ("Russia", "Foreign Policy", ("russia", "russian", "russians", "putin"), (), ()),
+    ("Ukraine", "Foreign Policy", ("ukraine", "ukrainian", "ukrainians", "zelensky", "zelenskyy"), (), ()),
     ("Venezuela", "Foreign Policy", ("venezuela", "venezuelan", "venezuelans", "maduro"), (), ()),
-    ("Forever War", "Foreign Policy", (), (), ("forever war", "forever wars", "endless war", "endless wars")),
 
-    # 8. Economy & Tech
-    ("Inflation / Gas Prices", "Economy & Tech", ("inflation", "inflationary"), (), ("gas price", "gas prices", "price of gas")),
-    ("Tariffs", "Economy & Tech", (), ("tariff",), ()),
-    ("Economy / Jobs", "Economy & Tech", ("economy", "economic", "recession", "job", "jobs", "unemployment"), (), ()),
-    ("Housing / Interest Rates", "Economy & Tech", ("housing", "mortgage", "mortgages"), (), ("interest rate", "interest rates", "rate cut", "home prices")),
-    ("Data Center", "Economy & Tech", ("datacenter", "datacenters"), (), ("data center", "data centers")),
-    ("AI", "Economy & Tech", ("ai", "llm", "chatgpt", "openai"), (), ("artificial intelligence",)),
-    ("Crypto", "Economy & Tech", ("crypto", "bitcoin", "btc", "ethereum", "solana"), (), ()),
-
-    # 9. Institutions & Culture
-    ("Deep State / FBI", "Institutions & Culture", ("deepstate", "fbi"), (), ("deep state",)),
-    ("Epstein", "Institutions & Culture", ("epstein",), (), ()),
-    ("J6", "Institutions & Culture", ("j6", "j6ers", "j6er"), (), ("jan 6", "january 6")),
-    ("Arrests When", "Institutions & Culture", (), (), ("arrests when", "where are the arrests", "no arrests")),
-    ("Globalists", "Institutions & Culture", ("globalist", "globalists", "globalism", "wef", "davos"), (), ()),
-    ("Vaccine", "Institutions & Culture", ("vax", "vaxx", "vaxxed", "jab", "mrna"), ("vaccin",), ()),
-    ("Trans / DEI", "Institutions & Culture", ("trans", "transgender", "tranny", "trannies", "dei"), (), ()),
-    ("Christian", "Institutions & Culture", ("christian", "christians", "christianity", "christ"), (), ()),
-    ("Civil War", "Institutions & Culture", (), (), ("civil war",)),
-
-    # 10. Mood & Slang
-    ("Winning / Based", "Mood & Slang", ("winning", "based"), (), ()),
-    ("Doomer / Black Pill", "Mood & Slang", ("doomer", "doomers", "doomerism", "dooming", "blackpill", "blackpilled", "blackpilling"), (), ("black pill",)),
-    ("Cope / Nothingburger", "Mood & Slang", ("cope", "coping", "copium", "nothingburger", "nothingburgers"), (), ("nothing burger",)),
-    ("Shill", "Mood & Slang", ("shill", "shills", "shilling"), (), ()),
-    ("Glowie / Fed", "Mood & Slang", ("glowie", "glowies", "glowpost", "glowposting", "fed", "feds", "fedpost", "fedposting"), (), ("glow post", "fed post")),
-    ("Updoot", "Mood & Slang", ("updoot", "updoots", "updooted"), (), ()),
+    # 6. Economy, Tech & Mood
+    ("Economy / Jobs / Tariffs", "Economy, Tech & Mood", ("economy", "economic", "recession", "job", "jobs", "unemployment"), ("tariff",), ()),
+    ("Inflation / Housing", "Economy, Tech & Mood", ("inflation", "inflationary", "housing", "mortgage", "mortgages"), (), ("gas price", "gas prices", "price of gas", "interest rate", "interest rates", "rate cut", "home prices")),
+    ("AI / Data Center", "Economy, Tech & Mood", ("ai", "llm", "chatgpt", "openai", "datacenter", "datacenters"), (), ("artificial intelligence", "data center", "data centers")),
+    ("Civil War", "Economy, Tech & Mood", (), (), ("civil war",)),
+    ("Winning / Based", "Economy, Tech & Mood", ("winning", "based"), (), ()),
+    ("Shill / Glowie / Fed", "Economy, Tech & Mood", ("shill", "shills", "shilling", "glowie", "glowies", "glowpost", "glowposting", "fed", "feds", "fedpost", "fedposting"), (), ("glow post", "fed post")),
+    ("Doomer / Cope", "Economy, Tech & Mood", ("doomer", "doomers", "doomerism", "dooming", "blackpill", "blackpilled", "blackpilling", "cope", "coping", "copium", "nothingburger", "nothingburgers"), (), ("black pill", "nothing burger")),
 ]
 
 # Pre-build O(1) word -> [term_name] lookup + stem list + multi-word phrase list for fast scanning
@@ -234,7 +194,9 @@ def _max_10h_concentration(hours_24: list[int]) -> tuple[float, int]:
 def _scan_narrative_text(
     text: str,
     wk: str,
+    day: str,
     term_weekly: dict[str, Counter[str]],
+    term_daily: dict[str, Counter[str]],
     author: str | None = None,
     term_authors: dict[str, Counter[str]] | None = None,
     author_topics: dict[str, Counter[str]] | None = None,
@@ -257,6 +219,7 @@ def _scan_narrative_text(
             hits.add(tname)
     for tname in hits:
         term_weekly[tname][wk] += 1
+        term_daily[tname][day] += 1
         if author and author != "[unknown]":
             if term_authors is not None:
                 term_authors[tname][author] += 1
@@ -639,13 +602,15 @@ class ForensicAnalyzer:
         # Per-day top 25 most upvoted comments min-heap: [(score, created_ms, cid, pid, author, raw_text)]
         day_top_cmts: dict[str, list[tuple]] = defaultdict(list)
 
-        # Weekly narrative term frequency + per-topic top authors + per-author topic obsession
+        # Weekly + Daily narrative term frequency + per-topic top authors + per-author topic obsession
         term_weekly: dict[str, Counter[str]] = defaultdict(Counter)
+        term_daily: dict[str, Counter[str]] = defaultdict(Counter)
         term_authors: dict[str, Counter[str]] = defaultdict(Counter)
         author_topics: dict[str, Counter[str]] = defaultdict(Counter)
         a_cmt_len_sum: Counter[str] = Counter()
         a_cmt_len_cnt: Counter[str] = Counter()
         week_text_items: Counter[str] = Counter()
+        day_text_items: Counter[str] = Counter()
 
         first_cmt: dict[int, tuple[int, str]] = {}
         sticky_cmt_author: dict[int, tuple[str, int]] = {}
@@ -697,7 +662,8 @@ class ForensicAnalyzer:
             title = p["title"]
             if title:
                 week_text_items[wk] += 1
-                _scan_narrative_text(title, wk, term_weekly, a, term_authors, None)
+                day_text_items[d] += 1
+                _scan_narrative_text(title, wk, d, term_weekly, term_daily, a, term_authors, None)
 
         for r in self.conn.execute(
             """
@@ -742,9 +708,10 @@ class ForensicAnalyzer:
             # Maintain top-10 upvoted non-empty comments per author + narrative & length scan
             if raw_text and not is_rem:
                 week_text_items[week] += 1
+                day_text_items[day] += 1
                 a_cmt_len_sum[author] += len(raw_text)
                 a_cmt_len_cnt[author] += 1
-                _scan_narrative_text(raw_text, week, term_weekly, author, term_authors, author_topics)
+                _scan_narrative_text(raw_text, week, day, term_weekly, term_daily, author, term_authors, author_topics)
 
                 th = a_top_cmts[author]
                 item = (score, cms, cid, pid, raw_text)
@@ -974,6 +941,7 @@ class ForensicAnalyzer:
             day = _day_str(t1)
             dt_min = max(1, int(round((t1 - t0) / 60_000.0)))
             vel_hr = round(ds * 60.0 / dt_min, 1)
+            vel_mult = round(vel_hr / 3.5, 1)
             a_spikes[author] += 1
             rec = {
                 "comment_id": cid,
@@ -981,12 +949,16 @@ class ForensicAnalyzer:
                 "post_uuid": p["uuid"] if p else "",
                 "post_title": _trunc(p["title"], 90) if p else "",
                 "is_sticky_post": bool(p["is_stickied"]) if p else False,
+                "thread_comments": p["peak_comments"] if p else 0,
+                "post_score": p["peak_score"] if p else 0,
                 "author": author,
                 "day": day,
                 "month": day[:7],
+                "t0_ms": t0,
                 "t1_ms": t1,
                 "dt_min": dt_min,
                 "vel_hr": vel_hr,
+                "vel_mult": vel_mult,
                 "score_before": s0,
                 "score_after": s1,
                 "delta_score": ds,
@@ -1078,11 +1050,13 @@ class ForensicAnalyzer:
             "user_replies_to_mod": user_replies_to_mod,
             "day_top_cmts": day_top_cmts,
             "term_weekly": term_weekly,
+            "term_daily": term_daily,
             "term_authors": term_authors,
             "author_topics": author_topics,
             "a_cmt_len_sum": a_cmt_len_sum,
             "a_cmt_len_cnt": a_cmt_len_cnt,
             "week_text_items": week_text_items,
+            "day_text_items": day_text_items,
             "global_top_cmts": [item for mh in month_top_cmts.values() for item in mh],
         }
 
@@ -1476,7 +1450,7 @@ class ForensicAnalyzer:
             # Evaluate each independent signal cleanly so accounts with 2+ strong signals get multiple badges!
             # 'power' is strictly reserved for mostly organic high-volume contributors (no manip/bot/shill/troll/shadow/burner).
             is_modpet = (stickies_n >= 120 and costicky >= 3) or (stickies_n >= 15 and sticky_pct >= 30.0)
-            is_bot = bot_score >= 54
+            is_bot = bot_score >= 42
             is_shill = shill_score >= 55
             is_manip = (sb_n + fj_n) >= 5 or vote_score >= 55
             is_troll = (
@@ -1607,7 +1581,7 @@ class ForensicAnalyzer:
                 "avg_cmt_score": round(a_karma[a] / max(1, cmts_n), 1),
                 "threads": len(a_threads[a]),
                 "hours_24": hrs,
-                "weekly": wk_vec if (total_actions >= 120 or burner_score >= 25 or tier != "regular") else [],
+                "weekly": wk_vec,
                 "tz": tz_label,
                 "shift_pct": shift_pct,
                 "avg_cmt_len": avg_cmt_len,
@@ -2330,7 +2304,51 @@ class ForensicAnalyzer:
             if cnt >= 10
         ]
 
-        # Shift Heatmap & HHI concrete summary stats (peak/quiet 4h shift windows + top sticky monopolists)
+        # Fetch up to 20 actual mutual sticky-thread reply comments for each of the top 45 Reply Cliques!
+        clique_exchanges: dict[str, list[dict]] = {}
+        clique_pair_set = {(c["a"], c["b"]) for c in global_cliques}
+        clique_users = sorted({u for pair in clique_pair_set for u in pair})
+        if clique_users:
+            q_u = ",".join("?" for _ in clique_users)
+            sticky_pids = {pid for pid, p in self.posts.items() if p["is_stickied"]}
+            raw_pair_msgs: dict[str, list[dict]] = defaultdict(list)
+            for c_id, c_pid, c_auth, c_par_auth, c_sc, c_ms, c_txt in self.conn.execute(
+                f"""
+                SELECT c.id, c.post_id, c.author, p.author, c.score, c.created_ms, c.raw_content
+                FROM comments c
+                JOIN comments p ON p.id = c.comment_parent_id
+                WHERE c.author IN ({q_u}) AND p.author IN ({q_u})
+                  AND c.author != p.author
+                  AND c.raw_content IS NOT NULL AND c.raw_content != ''
+                ORDER BY c.created_ms DESC
+                """,
+                clique_users + clique_users,
+            ):
+                if c_pid not in sticky_pids:
+                    continue
+                pk = (c_auth, c_par_auth) if c_auth < c_par_auth else (c_par_auth, c_auth)
+                if pk not in clique_pair_set:
+                    continue
+                kstr = f"{pk[0]}|{pk[1]}"
+                if len(raw_pair_msgs[kstr]) >= 20:
+                    continue
+                po = self.posts.get(c_pid)
+                raw_pair_msgs[kstr].append(
+                    {
+                        "day": _day_str(c_ms),
+                        "author": c_auth,
+                        "target": c_par_auth,
+                        "score": c_sc or 0,
+                        "post_id": c_pid,
+                        "post_uuid": po["uuid"] if po else "",
+                        "post_title": _trunc(po["title"], 80) if po else "",
+                        "month": _day_str(c_ms)[:7],
+                        "text": _trunc(c_txt, 260),
+                    }
+                )
+            clique_exchanges = dict(raw_pair_msgs)
+
+        # Shift Heatmap & HHI concrete summary stats (Top 25 sticky monopolists + richer concentration metrics)
         sticky_author_counts = Counter(p["author"] for p in self.posts.values() if p["is_stickied"])
         tot_stickies_all = max(1, sum(sticky_author_counts.values()))
         top_sticky_monopolists = [
@@ -2341,13 +2359,16 @@ class ForensicAnalyzer:
                 "stickies": scnt,
                 "share_pct": round(100.0 * scnt / tot_stickies_all, 1),
             }
-            for sa, scnt in sticky_author_counts.most_common(12)
+            for sa, scnt in sticky_author_counts.most_common(25)
         ]
         hr_sticky_totals = [sum(global_hm[d][h] for d in range(7)) for h in range(24)]
         best4_h = max(range(24), key=lambda h: sum(hr_sticky_totals[(h + k) % 24] for k in range(4)))
         quiet4_h = min(range(24), key=lambda h: sum(hr_sticky_totals[(h + k) % 24] for k in range(4)))
         best4_cnt = sum(hr_sticky_totals[(best4_h + k) % 24] for k in range(4))
         quiet4_cnt = sum(hr_sticky_totals[(quiet4_h + k) % 24] for k in range(4))
+        wd_stickies = sum(sum(global_hm[d]) for d in range(5)) / 5.0
+        we_stickies = sum(sum(global_hm[d]) for d in (5, 6)) / 2.0
+        hhi_vals = [x["hhi"] for x in weekly_hhi] or [0]
         shift_summary = {
             "peak_4h_utc": f"{best4_h:02d}:00–{(best4_h+4)%24:02d}:00 UTC",
             "peak_4h_cnt": best4_cnt,
@@ -2355,8 +2376,15 @@ class ForensicAnalyzer:
             "quiet_4h_utc": f"{quiet4_h:02d}:00–{(quiet4_h+4)%24:02d}:00 UTC",
             "quiet_4h_cnt": quiet4_cnt,
             "quiet_4h_pct": round(100.0 * quiet4_cnt / tot_stickies_all, 1),
+            "peak_to_quiet_ratio": round(best4_cnt / max(1, quiet4_cnt), 1),
+            "weekday_avg_stickies": round(wd_stickies, 1),
+            "weekend_avg_stickies": round(we_stickies, 1),
+            "mean_hhi": int(round(sum(hhi_vals) / len(hhi_vals))),
+            "peak_hhi": max(hhi_vals),
+            "top1_share_pct": top_sticky_monopolists[0]["share_pct"] if top_sticky_monopolists else 0.0,
             "top5_share_pct": round(100.0 * sum(x["stickies"] for x in top_sticky_monopolists[:5]) / tot_stickies_all, 1),
             "top10_share_pct": round(100.0 * sum(x["stickies"] for x in top_sticky_monopolists[:10]) / tot_stickies_all, 1),
+            "top25_share_pct": round(100.0 * sum(x["stickies"] for x in top_sticky_monopolists[:25]) / tot_stickies_all, 1),
             "unique_sticky_authors": len(sticky_author_counts),
         }
 
@@ -2479,15 +2507,20 @@ class ForensicAnalyzer:
             for sc, cms, cid, pid, auth, txt in top_cmts_sorted
         ]
 
-        # Build weekly Narrative & Sentiment Heatmap matrix + Top 8 Voices per topic
+        # Build DAILY + WEEKLY Narrative & Sentiment Pulse + Top 8 Voices per topic
         narrative_rows = []
         wk_totals = [max(1, cdata["week_text_items"].get(wk, 1)) for wk in self.all_weeks]
+        day_totals = [max(1, cdata["day_text_items"].get(d, 1)) for d in all_days]
         for t_name, t_cat, _, _, _ in NARRATIVE_TERMS:
             ctr = cdata["term_weekly"].get(t_name, Counter())
             counts = [ctr.get(wk, 0) for wk in self.all_weeks]
+            dctr = cdata["term_daily"].get(t_name, Counter())
+            d_counts = [dctr.get(d, 0) for d in all_days]
             tot_hits = sum(counts)
             rates = [round(10000.0 * counts[i] / wk_totals[i], 1) for i in range(len(self.all_weeks))]
+            d_rates = [round(10000.0 * d_counts[i] / day_totals[i], 1) for i in range(len(all_days))]
             peak_idx = max(range(len(rates)), key=lambda i: rates[i]) if rates else 0
+            peak_d_idx = max(range(len(d_rates)), key=lambda i: d_rates[i]) if d_rates else 0
             # Top 8 users mentioning this topic most (with % of that user's total comments!)
             ta_ctr = cdata["term_authors"].get(t_name, Counter())
             top_users = []
@@ -2512,11 +2545,21 @@ class ForensicAnalyzer:
                     "total": tot_hits,
                     "counts": counts,
                     "rates": rates,
+                    "day_counts": d_counts,
+                    "day_rates": d_rates,
                     "peak_week": self.all_weeks[peak_idx] if self.all_weeks else "",
-                    "peak_rate": rates[peak_idx] if rates else 0.0,
+                    "peak_day": all_days[peak_d_idx] if all_days else "",
+                    "peak_rate": d_rates[peak_d_idx] if d_rates else 0.0,
                     "top_users": top_users,
                 }
             )
+
+        # Count ALL users carrying each badge (primary tier OR secondary tags) for accurate Overview Archetypes
+        badge_counts: Counter[str] = Counter()
+        for prof in self.author_profiles.values():
+            badge_counts[prof["tier"]] += 1
+            for tg in prof.get("tags", []):
+                badge_counts[tg] += 1
 
         # Compact overview highlights so the front page loads in <50 KB without fetching authors.json!
         all_profs = list(self.author_profiles.values())
@@ -2573,6 +2616,7 @@ class ForensicAnalyzer:
                 "bots_shills_count": sum(1 for a in all_profs if a["bot_score"] >= 35 or a["shill_score"] >= 25),
                 "vote_outliers_count": len(top_silent_boosts) + len(top_flat_jumps),
                 "tier_counts": dict(tier_counts),
+                "badge_counts": dict(badge_counts),
                 "end_counts": dict(end_counts),
             },
             "months": all_months,
@@ -2590,6 +2634,7 @@ class ForensicAnalyzer:
         }
 
         narratives_payload = {
+            "days": all_days,
             "weeks": self.all_weeks,
             "week_starts": [
                 next((w["start_day"] for w in vitality_weekly if w["week"] == wk), wk)
@@ -2651,6 +2696,7 @@ class ForensicAnalyzer:
             "posts_hub": posts_hub_payload,
             "comments_hub": comments_hub_payload,
             "ops": ops_payload,
+            "clique_exchanges": clique_exchanges,
             "months": month_briefs,
             "days": day_dossiers,
             "author_top_buckets": self.author_top_buckets,

@@ -1,6 +1,6 @@
-// Comments Hub: Visual Weekly Chart + Top Commenters (sortable), Removals (status-filterable), & Fast Vote-Bombs (with Upvote-Over-Time Graphs)
+// Comments Hub: DAILY Volume/Removals Chart + Column-Sortable Top Commenters, Status-Filterable Removals, & Illustrative Fast Vote-Bombs (Scatter + Sparklines)
 
-import { authorHtml, clockStripHtml, endStateBadge, esc, fmtInt, mountInfiniteList, sparklineCurveSvg, tzPill } from "../api.js";
+import { authorHtml, clockStripHtml, endStateBadge, esc, fmtInt, mountInfiniteList, sparklineCurveSvg, tzPill, weekStripHtml } from "../api.js";
 import { renderChart } from "../charts.js";
 
 const TABS = [
@@ -12,7 +12,10 @@ const TABS = [
 export function createCommentsView(ctx, nav) {
   const state = {
     tab: "commenters", // commenters | removals | spikes
-    cmtSort: "comments", // comments | cmts_per_day
+    cmtSort: "comments",
+    cmtDir: -1,
+    remSort: "removed",
+    remDir: -1,
     remStatus: "all", // all | active | banned | inactive
     query: "",
   };
@@ -27,7 +30,6 @@ export function createCommentsView(ctx, nav) {
     const r = ctx.manifest.radar || {};
     const t = ctx.manifest.totals;
     const days = (ctx.manifest.calendar || []).filter((d) => ctx.inSpan(d.day));
-    const weeks = (ctx.manifest.vitality_weekly || []).filter((w) => w.days_covered >= 6 && ctx.weekInSpan(w.start_day));
 
     const spanCmts = days.reduce((s, d) => s + d.comments, 0);
     const spanRems = days.reduce((s, d) => s + d.removals, 0);
@@ -38,13 +40,13 @@ export function createCommentsView(ctx, nav) {
       <div class="view-header">
         <div>
           <h1 class="view-title">Top &amp; Viral Comments</h1>
-          <div class="view-sub">Top commenters, moderation removal patterns, and fast vote-bombs with upvote-over-time curves (${ctx.span.from} → ${ctx.span.to}).</div>
+          <div class="view-sub">Daily comment &amp; removal trajectory, clickable-header Top Commenters, status-filterable Removals, and Fast Vote-Bombs (${ctx.span.from} → ${ctx.span.to}).</div>
         </div>
         <input id="cmtsHubSearch" class="input" type="search" placeholder="Filter text or user…" value="${esc(state.query)}" />
       </div>
 
       <div class="grid-4" style="margin-bottom:14px">
-        <div class="kpi-tile"><div class="kpi-label">Span Comments</div><div class="kpi-val">${fmtInt(spanCmts)}</div><div class="kpi-note">${days.length}d selected · ${fmtInt(t.cmt_authors)} commenters all-time</div></div>
+        <div class="kpi-tile"><div class="kpi-label">Span Comments</div><div class="kpi-val">${fmtInt(spanCmts)}</div><div class="kpi-note">${days.length}d selected · ${fmtInt(Math.round(spanCmts / Math.max(1, days.length)))}/day</div></div>
         <div class="kpi-tile"><div class="kpi-label">Span Removals</div><div class="kpi-val" style="color:var(--rose)">${fmtInt(spanRems)}</div><div class="kpi-note">${((100 * spanRems) / Math.max(1, spanCmts)).toFixed(2)}% of span comments</div></div>
         <div class="kpi-tile"><div class="kpi-label">Span Nukes</div><div class="kpi-val" style="color:var(--rose)">${fmtInt(spanNukes)}</div><div class="kpi-note">thread/user wipe actions</div></div>
         <div class="kpi-tile"><div class="kpi-label">Fast Vote-Bombs (≤75m)</div><div class="kpi-val" style="color:var(--violet)">${fmtInt(spanSpikes.length)}</div><div class="kpi-note">single-cycle ≥+30 pt jumps</div></div>
@@ -53,8 +55,8 @@ export function createCommentsView(ctx, nav) {
       <div class="card" style="margin-bottom:14px">
         <div class="card-head">
           <div>
-            <div class="card-title">Weekly Comment Volume, Removals &amp; Nukes</div>
-            <div class="card-sub">Full-week comment totals alongside weekly removal &amp; nuke counts</div>
+            <div class="card-title">Daily Comment Volume, Removals &amp; Nukes</div>
+            <div class="card-sub">Day-by-day comment volume alongside daily comment removals and nukes</div>
           </div>
         </div>
         <div class="chart-box-sm"><canvas id="cmtsHubChart"></canvas></div>
@@ -73,37 +75,39 @@ export function createCommentsView(ctx, nav) {
       </div>
     `;
 
+    // DAILY comment volume + removals + nukes chart
     renderChart("cmtsHubChart", {
       type: "bar",
       data: {
-        labels: weeks.map((w) => w.start_day.slice(5)),
+        labels: days.map((d) => d.day.slice(5)),
         datasets: [
           {
-            label: "Weekly Comments",
-            data: weeks.map((w) => w.comments),
-            backgroundColor: "rgba(34, 211, 238, 0.34)",
+            label: "Daily Comments",
+            data: days.map((d) => d.comments),
+            backgroundColor: "rgba(34, 211, 238, 0.32)",
             borderColor: "#22d3ee",
             borderWidth: 1,
-            borderRadius: 2,
             yAxisID: "y",
           },
           {
             type: "line",
-            label: "Weekly Removals",
-            data: weeks.map((w) => w.removals),
+            label: "Daily Removals",
+            data: days.map((d) => d.removals),
             borderColor: "#fb7185",
-            tension: 0.25,
-            pointRadius: 2,
+            tension: 0.2,
+            pointRadius: days.length > 60 ? 0 : 2,
+            borderWidth: 1.8,
             yAxisID: "y1",
           },
           {
             type: "line",
-            label: "Weekly Nukes",
-            data: weeks.map((w) => w.nukes),
+            label: "Daily Nukes",
+            data: days.map((d) => d.nukes),
             borderColor: "#f43f5e",
             borderDash: [4, 3],
-            tension: 0.25,
-            pointRadius: 1.5,
+            tension: 0.2,
+            pointRadius: 0,
+            borderWidth: 1.5,
             yAxisID: "y1",
           },
         ],
@@ -116,9 +120,9 @@ export function createCommentsView(ctx, nav) {
           legend: { labels: { color: "#b5c0d2", font: { family: "'IBM Plex Mono', monospace", size: 11 }, boxWidth: 10 } },
         },
         scales: {
-          x: { grid: { color: "rgba(35,45,63,0.5)" }, ticks: { color: "#79879e", font: { family: "'IBM Plex Mono', monospace", size: 10 } } },
+          x: { grid: { color: "rgba(35,45,63,0.4)" }, ticks: { maxTicksLimit: 16, color: "#79879e", font: { family: "'IBM Plex Mono', monospace", size: 10 } } },
           y: { grid: { color: "rgba(35,45,63,0.5)" }, ticks: { color: "#79879e", font: { family: "'IBM Plex Mono', monospace", size: 10 } } },
-          y1: { position: "right", grid: { drawOnChartArea: false }, ticks: { color: "#fb7185", font: { family: "'IBM Plex Mono', monospace", size: 10 } } },
+          y1: { position: "right", beginAtZero: true, grid: { drawOnChartArea: false }, ticks: { color: "#fb7185", font: { family: "'IBM Plex Mono', monospace", size: 10 } } },
         },
       },
     });
@@ -129,36 +133,34 @@ export function createCommentsView(ctx, nav) {
       const q = state.query.trim().toLowerCase();
 
       if (state.tab === "commenters") {
-        if (!ctx.authorPages.has(0)) {
+        const sortShard = state.cmtSort === "cmts_per_day" ? "cmts_per_day" : "comments";
+        if (!ctx.authorSorted[sortShard]) {
           b.innerHTML = `<div class="muted mono" style="padding:16px">Loading top commenters…</div>`;
-          await ctx.ensureAuthorPage(0);
+          await ctx.ensureAuthorSorted(sortShard);
           if (state.tab !== "commenters") return;
         }
-        const list = (ctx.authorPages.get(0) || [])
+        const list = (ctx.authorSorted[sortShard] || [])
           .filter((a) => (!q || a.author.toLowerCase().includes(q)) && (ctx.isFullSpan() || (a.last_day >= ctx.span.from && a.first_day <= ctx.span.to)))
-          .sort((a, c) =>
-            state.cmtSort === "cmts_per_day"
-              ? c.cmts_per_day - a.cmts_per_day || c.comments - a.comments
-              : c.comments - a.comments
-          );
+          .sort((a, c) => state.cmtDir * ((a[state.cmtSort] || 0) - (c[state.cmtSort] || 0)));
+
+        const th = (k, lbl) => {
+          const act = state.cmtSort === k;
+          const arr = act ? (state.cmtDir === -1 ? " ↓" : " ↑") : "";
+          return `<th class="num sortable ${act ? "sorted" : ""}" data-cs="${k}">${lbl}${arr}</th>`;
+        };
 
         b.innerHTML = `
-          <div style="display:flex;justify-content:flex-end;margin-bottom:8px">
-            <div class="seg-bar" id="cmtSortBar">
-              <button class="seg-btn ${state.cmtSort === "comments" ? "active" : ""}" data-cs="comments">Sort: Total Comments ↓</button>
-              <button class="seg-btn ${state.cmtSort === "cmts_per_day" ? "active" : ""}" data-cs="cmts_per_day">Sort: Cmts / Active Day ↓</button>
-            </div>
-          </div>
           <div class="table-wrap"><table class="data">
             <thead>
               <tr>
                 <th>User</th>
                 <th>Status</th>
-                <th class="num sortable" data-cs="comments">Comments${state.cmtSort === "comments" ? " ↓" : ""}</th>
-                <th class="num sortable" data-cs="cmts_per_day">Cmts/Day${state.cmtSort === "cmts_per_day" ? " ↓" : ""}</th>
-                <th class="num">Total Karma</th>
-                <th class="num">Avg Score</th>
-                <th class="num">Threads</th>
+                ${th("comments", "Comments")}
+                ${th("cmts_per_day", "Cmts/Day")}
+                ${th("karma", "Total Karma")}
+                ${th("avg_cmt_score", "Avg Score")}
+                ${th("threads", "Threads")}
+                <th>Activity</th>
                 <th>24h Clock</th>
                 <th>Est. TZ</th>
               </tr>
@@ -168,9 +170,14 @@ export function createCommentsView(ctx, nav) {
           <div id="topCmtSentinel" class="scroll-sentinel">Loading more commenters…</div>
         `;
 
-        b.querySelectorAll("[data-cs]").forEach((btn) => {
+        b.querySelectorAll("th[data-cs]").forEach((btn) => {
           btn.addEventListener("click", () => {
-            state.cmtSort = btn.dataset.cs;
+            const k = btn.dataset.cs;
+            if (state.cmtSort === k) state.cmtDir *= -1;
+            else {
+              state.cmtSort = k;
+              state.cmtDir = -1;
+            }
             draw();
           });
         });
@@ -189,6 +196,7 @@ export function createCommentsView(ctx, nav) {
             <td class="num">${fmtInt(a.karma)}</td>
             <td class="num">${a.avg_cmt_score}</td>
             <td class="num">${fmtInt(a.threads)}</td>
+            <td>${weekStripHtml(a.weekly, ctx.manifest.weeks)}</td>
             <td>${clockStripHtml(a.hours_24)}</td>
             <td>${tzPill(a.tz)}</td>
           </tr>`,
@@ -216,7 +224,13 @@ export function createCommentsView(ctx, nav) {
             if (state.remStatus === "banned") return a.end_state === "banned";
             return a.end_state === "silent" || a.end_state === "muzzled";
           })
-          .sort((a, c) => c.removed - a.removed);
+          .sort((a, c) => state.remDir * ((a[state.remSort] || 0) - (c[state.remSort] || 0)));
+
+        const rth = (k, lbl) => {
+          const act = state.remSort === k;
+          const arr = act ? (state.remDir === -1 ? " ↓" : " ↑") : "";
+          return `<th class="num sortable ${act ? "sorted" : ""}" data-rsort="${k}">${lbl}${arr}</th>`;
+        };
 
         b.innerHTML = `
           <div class="grid-2" style="margin-bottom:16px">
@@ -261,7 +275,7 @@ export function createCommentsView(ctx, nav) {
           </div>
 
           <div class="table-wrap"><table class="data">
-            <thead><tr><th>User</th><th>Status</th><th class="num">Removed ↓</th><th class="num">Nuked</th><th class="num">Filtered</th><th class="num">Rem %</th><th class="num">Total Cmts</th></tr></thead>
+            <thead><tr><th>User</th><th>Status</th>${rth("removed", "Removed")}${rth("nuked", "Nuked")}${rth("filter_rem", "Filtered")}${rth("rem_rate", "Rem %")}${rth("comments", "Total Cmts")}</tr></thead>
             <tbody id="remTbody"></tbody>
           </table></div>
           <div id="remSentinel" class="scroll-sentinel">Loading more…</div>
@@ -270,6 +284,17 @@ export function createCommentsView(ctx, nav) {
         b.querySelectorAll("#remStatusBar .seg-btn").forEach((btn) => {
           btn.addEventListener("click", () => {
             state.remStatus = btn.dataset.rs;
+            draw();
+          });
+        });
+        b.querySelectorAll("th[data-rsort]").forEach((hdr) => {
+          hdr.addEventListener("click", () => {
+            const k = hdr.dataset.rsort;
+            if (state.remSort === k) state.remDir *= -1;
+            else {
+              state.remSort = k;
+              state.remDir = -1;
+            }
             draw();
           });
         });
@@ -294,7 +319,58 @@ export function createCommentsView(ctx, nav) {
         const list = spanSpikes.filter(
           (sp) => !q || (sp.snippet || "").toLowerCase().includes(q) || (sp.author || "").toLowerCase().includes(q)
         );
-        b.innerHTML = `<div id="spikesList"></div><div id="spikesSentinel" class="scroll-sentinel">Loading more vote-bombs…</div>`;
+        b.innerHTML = `
+          <div style="background:var(--surface-2);border:1px solid var(--border);border-radius:8px;padding:10px 12px;margin-bottom:12px;font-size:12px;line-height:1.5;color:var(--ink-soft)">
+            <b style="color:var(--ink)">Fast Comment Vote-Bombs:</b> Comments jumping <b>≥+30 pts inside a single ≤75m crawl cycle</b>.
+            A typical organic comment gains ~<b>3.5 pts/hr</b>; outliers below jump <b>10×–100× faster than normal</b> — especially suspect when occurring inside small threads (top-left of scatter plot).
+          </div>
+          <div class="chart-box-sm" style="margin-bottom:14px"><canvas id="spikeScatterChart"></canvas></div>
+          <div id="spikesList"></div>
+          <div id="spikesSentinel" class="scroll-sentinel">Loading more vote-bombs…</div>
+        `;
+
+        renderChart("spikeScatterChart", {
+          type: "scatter",
+          data: {
+            datasets: [
+              {
+                label: "Fast Comment Vote-Bombs (Jump +pts vs Thread Size)",
+                data: list.slice(0, 150).map((sp) => ({
+                  x: sp.thread_comments || 0,
+                  y: sp.delta_score,
+                  author: sp.author,
+                  dt: sp.dt_min,
+                  mult: sp.vel_mult || Math.round(sp.vel_hr / 3.5),
+                  after: sp.score_after,
+                })),
+                backgroundColor: "rgba(167, 139, 250, 0.72)",
+                borderColor: "#c4b5fd",
+                pointRadius: 4.5,
+              },
+            ],
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            animation: { duration: 180 },
+            plugins: {
+              legend: { labels: { color: "#b5c0d2", font: { family: "'IBM Plex Mono', monospace", size: 10.5 }, boxWidth: 10 } },
+              tooltip: {
+                callbacks: {
+                  label: (c) => {
+                    const d = c.raw;
+                    return `${d.author}: +${d.y} pts in ${d.dt}m (${d.mult}× normal, ended at ${d.after} pts) in ${d.x}-cmt thread`;
+                  },
+                },
+              },
+            },
+            scales: {
+              x: { title: { display: true, text: "Total Comments in Thread", color: "#79879e", font: { size: 10 } }, grid: { color: "rgba(35,45,63,0.5)" }, ticks: { color: "#79879e", font: { family: "'IBM Plex Mono', monospace", size: 10 } } },
+              y: { title: { display: true, text: "Single-Cycle Vote Jump (+pts)", color: "#79879e", font: { size: 10 } }, grid: { color: "rgba(35,45,63,0.5)" }, ticks: { color: "#79879e", font: { family: "'IBM Plex Mono', monospace", size: 10 } } },
+            },
+          },
+        });
+
         mountInfiniteList({
           targetEl: b.querySelector("#spikesList"),
           sentinelEl: b.querySelector("#spikesSentinel"),
@@ -302,20 +378,24 @@ export function createCommentsView(ctx, nav) {
           items: list,
           pageSize: 30,
           emptyHtml: '<div class="muted" style="padding:14px">No matching vote-bombs in selected date range.</div>',
-          renderItem: (sp) => `<div class="evidence-item">
-            <div class="spike-card-row">
-              <div class="spike-card-main">
-                <div class="evidence-meta">
-                  ${authorHtml(sp.author, sp.tier)}
-                  <span class="sig-pill sig-vote">+${sp.delta_score} pts in ${sp.dt_min}m (${sp.vel_hr} pts/hr)</span>
-                  <span class="mono muted">${sp.score_before} → ${sp.score_after} · ${sp.day}</span>
-                  <span class="post-link muted" data-post-id="${sp.post_id}" data-post-uuid="${esc(sp.post_uuid || "")}" data-post-month="${sp.month}">on: ${esc(sp.post_title)}</span>
+          renderItem: (sp) => {
+            const mult = sp.vel_mult || (sp.vel_hr / 3.5).toFixed(1);
+            const tStr = sp.t1_ms ? new Date(sp.t1_ms).toISOString().slice(11, 16) + " UTC" : "";
+            return `<div class="evidence-item">
+              <div class="spike-card-row">
+                <div class="spike-card-main">
+                  <div class="evidence-meta">
+                    ${authorHtml(sp.author, sp.tier)}
+                    <span class="sig-pill sig-vote">+${sp.delta_score} pts in ${sp.dt_min}m (${sp.vel_hr}/hr · ${mult}× normal)</span>
+                    <span class="mono muted">${sp.score_before} → <b>${sp.score_after} pts</b> · ${sp.day} ${tStr} · ${fmtInt(sp.thread_comments || 0)}-cmt thread</span>
+                    <span class="post-link muted" data-post-id="${sp.post_id}" data-post-uuid="${esc(sp.post_uuid || "")}" data-post-month="${sp.month}">on: ${esc(sp.post_title)}</span>
+                  </div>
+                  ${sp.snippet ? `<div class="evidence-text">${esc(sp.snippet)}</div>` : ""}
                 </div>
-                ${sp.snippet ? `<div class="evidence-text">${esc(sp.snippet)}</div>` : ""}
+                ${sparklineCurveSvg(sp.curve, sp.score_before, sp.score_after, sp.dt_min)}
               </div>
-              ${sparklineCurveSvg(sp.curve, sp.score_before, sp.score_after, sp.dt_min)}
-            </div>
-          </div>`,
+            </div>`;
+          },
         });
       }
     };

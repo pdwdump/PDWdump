@@ -1,10 +1,13 @@
-// Bots, Copy-Paste Spammers, Shills & Sticky Snipers (Selective & Sorted by Highest Signal First)
+// Bots, Copy-Paste Spammers, Shills & Sticky Snipers — with Status Filters, Activity Sparklines & Clickable Column Sorting
 
-import { authorHtml, clockStripHtml, endStateBadge, esc, fmtInt, mountInfiniteList, tzPill } from "../api.js";
+import { authorHtml, clockStripHtml, endStateBadge, esc, fmtInt, mountInfiniteList, tzPill, weekStripHtml } from "../api.js";
 
 export function createBotsView(ctx, nav) {
   const state = {
     mode: "bots", // bots | repeaters | snipers | shills
+    status: "all", // all | active | banned | inactive
+    sortKey: "bot_score",
+    sortDir: -1,
   };
   let container = null;
   function getSubtabs() {
@@ -16,70 +19,51 @@ export function createBotsView(ctx, nav) {
     ];
   }
   function getActiveSubtab() { return state.mode; }
-  function setSubtab(key) { state.mode = key; if (container) render(container); }
+  function setSubtab(key) {
+    state.mode = key;
+    state.sortKey = key === "bots" ? "bot_score" : key === "repeaters" ? "dup_pct" : key === "snipers" ? "sticky_snipes" : "shill_score";
+    state.sortDir = -1;
+    if (container) render(container);
+  }
 
   function render(el) {
     container = el;
     const pool = ctx.roleAuthors.bots_shills || [];
     const inRange = (a) => ctx.isFullSpan() || (a.last_day >= ctx.span.from && a.first_day <= ctx.span.to);
-    // Balanced selective thresholds, strictly sorted highest signal first
-    const bots = pool
-      .filter((a) => a.bot_score >= 35 && inRange(a))
-      .sort((a, b) => b.bot_score - a.bot_score || b.entropy - a.entropy || b.posts + b.comments - (a.posts + a.comments));
 
-    const repeaters = pool
-      .filter((a) => a.dup_pct >= 14 && inRange(a))
-      .sort((a, b) => b.dup_pct - a.dup_pct || b.comments - a.comments);
-
-    const snipers = pool
-      .filter((a) => (a.sticky_snipes >= 6 || (a.fast_cmts >= 15 && a.fast_rate >= 2.5)) && inRange(a))
-      .sort((a, b) => b.sticky_snipes - a.sticky_snipes || b.fast_cmts - a.fast_cmts);
-
-    const shills = pool
-      .filter((a) => a.shill_score >= 25 && inRange(a))
-      .sort((a, b) => b.shill_score - a.shill_score || b.posts - a.posts);
+    const rawSets = {
+      bots: pool.filter((a) => a.bot_score >= 35 && inRange(a)),
+      repeaters: pool.filter((a) => a.dup_pct >= 14 && inRange(a)),
+      snipers: pool.filter((a) => (a.sticky_snipes >= 6 || (a.fast_cmts >= 15 && a.fast_rate >= 2.5)) && inRange(a)),
+      shills: pool.filter((a) => a.shill_score >= 25 && inRange(a)),
+    };
 
     el.innerHTML = `
       <div class="view-header">
         <div>
           <h1 class="view-title">Bots, Copy-Paste Repeaters, Snipers &amp; Shills</h1>
-          <div class="view-sub">Selective mechanical behavior detectors — ranked strictly from strongest signal down. Click any user to inspect their 24h clock &amp; repeated text.</div>
+          <div class="view-sub">Click any column header to sort. Click any user to inspect their 24h clock, activity history &amp; repeated text.</div>
         </div>
       </div>
 
       <div class="grid-4" style="margin-bottom:14px">
-        <div class="kpi-tile">
-          <div class="kpi-label">High-Conviction Bots</div>
-          <div class="kpi-val" style="color:var(--cyan)">${bots.length}</div>
-          <div class="kpi-note">0–1h sleep gap / automated feeders</div>
-        </div>
-        <div class="kpi-tile">
-          <div class="kpi-label">Copy-Paste Repeaters</div>
-          <div class="kpi-val">${repeaters.length}</div>
-          <div class="kpi-note">≥14% duplicate comment bodies</div>
-        </div>
-        <div class="kpi-tile">
-          <div class="kpi-label">Sticky / /new Snipers</div>
-          <div class="kpi-val" style="color:var(--amber)">${snipers.length}</div>
-          <div class="kpi-note">sub-60s / sub-120s comment campers</div>
-        </div>
-        <div class="kpi-tile">
-          <div class="kpi-label">Domain, @X &amp; Topic Shills</div>
-          <div class="kpi-val" style="color:var(--orange)">${shills.length}</div>
-          <div class="kpi-note">pushing 1 domain, @X handle, or topic</div>
-        </div>
+        <div class="kpi-tile"><div class="kpi-label">High-Conviction Bots</div><div class="kpi-val" style="color:var(--cyan)">${rawSets.bots.length}</div><div class="kpi-note">0–1h sleep gap / automated feeders</div></div>
+        <div class="kpi-tile"><div class="kpi-label">Copy-Paste Repeaters</div><div class="kpi-val">${rawSets.repeaters.length}</div><div class="kpi-note">≥14% duplicate comment bodies</div></div>
+        <div class="kpi-tile"><div class="kpi-label">Sticky / /new Snipers</div><div class="kpi-val" style="color:var(--amber)">${rawSets.snipers.length}</div><div class="kpi-note">sub-60s / sub-120s comment campers</div></div>
+        <div class="kpi-tile"><div class="kpi-label">Domain, @X &amp; Topic Shills</div><div class="kpi-val" style="color:var(--orange)">${rawSets.shills.length}</div><div class="kpi-note">pushing 1 domain, @X handle, or topic</div></div>
       </div>
 
       <div class="card">
-        <div class="card-head">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px">
           <div class="seg-bar" id="botModeBar">
-            <button class="seg-btn ${state.mode === "bots" ? "active" : ""}" data-m="bots">Bot Signals (${bots.length})</button>
-            <button class="seg-btn ${state.mode === "repeaters" ? "active" : ""}" data-m="repeaters">Copy-Paste Spammers (${repeaters.length})</button>
-            <button class="seg-btn ${state.mode === "snipers" ? "active" : ""}" data-m="snipers">Sticky &amp; /new Snipers (${snipers.length})</button>
-            <button class="seg-btn ${state.mode === "shills" ? "active" : ""}" data-m="shills">Domain, @X &amp; Topic Shills (${shills.length})</button>
+            <button class="seg-btn ${state.mode === "bots" ? "active" : ""}" data-m="bots">Bot Signals (${rawSets.bots.length})</button>
+            <button class="seg-btn ${state.mode === "repeaters" ? "active" : ""}" data-m="repeaters">Copy-Paste Spammers (${rawSets.repeaters.length})</button>
+            <button class="seg-btn ${state.mode === "snipers" ? "active" : ""}" data-m="snipers">Sticky &amp; /new Snipers (${rawSets.snipers.length})</button>
+            <button class="seg-btn ${state.mode === "shills" ? "active" : ""}" data-m="shills">Domain, @X &amp; Topic Shills (${rawSets.shills.length})</button>
           </div>
-          <div id="botStatus" class="mono muted" style="font-size:11.5px"></div>
+          <div class="seg-bar" id="botStatusBar"></div>
         </div>
+        <div id="botStatus" class="mono muted" style="font-size:11.5px;margin-bottom:8px"></div>
         <div id="botBody"></div>
       </div>
     `;
@@ -87,35 +71,60 @@ export function createBotsView(ctx, nav) {
     const draw = () => {
       const b = el.querySelector("#botBody");
       const statusEl = el.querySelector("#botStatus");
+      const base = rawSets[state.mode] || [];
+      const counts = {
+        all: base.length,
+        active: base.filter((a) => a.end_state === "active").length,
+        banned: base.filter((a) => a.end_state === "banned").length,
+        inactive: base.filter((a) => a.end_state === "silent" || a.end_state === "muzzled").length,
+      };
+      const stBar = el.querySelector("#botStatusBar");
+      stBar.innerHTML = [
+        ["all", `All (${fmtInt(counts.all)})`],
+        ["active", `Active (${fmtInt(counts.active)})`],
+        ["banned", `Banned (${fmtInt(counts.banned)})`],
+        ["inactive", `Inactive (${fmtInt(counts.inactive)})`],
+      ]
+        .map(([k, lbl]) => `<button class="seg-btn ${k === state.status ? "active" : ""}" data-st="${k}">${lbl}</button>`)
+        .join("");
+      stBar.querySelectorAll(".seg-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.status = btn.dataset.st;
+          draw();
+        });
+      });
+
+      const list = base
+        .filter((a) => {
+          if (state.status === "all") return true;
+          if (state.status === "active") return a.end_state === "active";
+          if (state.status === "banned") return a.end_state === "banned";
+          return a.end_state === "silent" || a.end_state === "muzzled";
+        })
+        .sort((a, c) => state.sortDir * ((a[state.sortKey] || 0) - (c[state.sortKey] || 0)));
+
+      const th = (k, lbl) => {
+        const act = state.sortKey === k;
+        const arr = act ? (state.sortDir === -1 ? " ↓" : " ↑") : "";
+        return `<th class="num sortable ${act ? "sorted" : ""}" data-bsort="${k}">${lbl}${arr}</th>`;
+      };
+
       if (state.mode === "bots") {
         b.innerHTML = `<div class="table-wrap"><table class="data">
-          <thead>
-            <tr>
-              <th>User</th>
-              <th class="num">Bot Score ↓</th>
-              <th>Status</th>
-              <th>24h UTC Clock</th>
-              <th>Est. TZ</th>
-              <th class="num">Entropy</th>
-              <th class="num">Sleep Gap</th>
-              <th class="num">Posts</th>
-              <th class="num">Cmts</th>
-              <th class="num">Repeat %</th>
-              <th>Mechanical Signature</th>
-            </tr>
-          </thead>
+          <thead><tr><th>User</th>${th("bot_score", "Bot Score")}<th>Status</th><th>Activity</th><th>24h Clock</th><th>Est. TZ</th>${th("entropy", "Entropy")}${th("sleep_gap", "Gap")}${th("posts", "Posts")}${th("comments", "Cmts")}${th("dup_pct", "Rep %")}<th>Mechanical Signature</th></tr></thead>
           <tbody id="botTbody"></tbody>
         </table></div><div id="botSentinel" class="scroll-sentinel">Loading more…</div>`;
         mountInfiniteList({
           targetEl: b.querySelector("#botTbody"),
           sentinelEl: b.querySelector("#botSentinel"),
           statusEl,
-          items: bots,
+          items: list,
           pageSize: 40,
           renderItem: (a) => `<tr>
             <td>${authorHtml(a.author, a.tier, a)}</td>
             <td class="num"><span class="sig-pill sig-bot">${a.bot_score}</span></td>
             <td>${endStateBadge(a.end_state, a.gone_days)}</td>
+            <td>${weekStripHtml(a.weekly, ctx.manifest.weeks)}</td>
             <td>${clockStripHtml(a.hours_24)}</td>
             <td>${tzPill(a.tz)}</td>
             <td class="num">${a.entropy}</td>
@@ -128,26 +137,14 @@ export function createBotsView(ctx, nav) {
         });
       } else if (state.mode === "repeaters") {
         b.innerHTML = `<div class="table-wrap"><table class="data">
-          <thead>
-            <tr>
-              <th>User</th>
-              <th class="num">Duplicate % ↓</th>
-              <th>Status</th>
-              <th class="num">Comments</th>
-              <th class="num">Cmts/Day</th>
-              <th class="num">Rem %</th>
-              <th>24h Clock</th>
-              <th>Est. TZ</th>
-              <th>Note (click user to view exact repeated text)</th>
-            </tr>
-          </thead>
+          <thead><tr><th>User</th>${th("dup_pct", "Dup %")}<th>Status</th>${th("comments", "Cmts")}${th("cmts_per_day", "Cmts/Day")}${th("rem_rate", "Rem %")}<th>Activity</th><th>24h Clock</th><th>Est. TZ</th><th>Note</th></tr></thead>
           <tbody id="botTbody"></tbody>
         </table></div><div id="botSentinel" class="scroll-sentinel">Loading more…</div>`;
         mountInfiniteList({
           targetEl: b.querySelector("#botTbody"),
           sentinelEl: b.querySelector("#botSentinel"),
           statusEl,
-          items: repeaters,
+          items: list,
           pageSize: 40,
           renderItem: (a) => `<tr>
             <td>${authorHtml(a.author, a.tier, a)}</td>
@@ -156,6 +153,7 @@ export function createBotsView(ctx, nav) {
             <td class="num">${fmtInt(a.comments)}</td>
             <td class="num">${a.cmts_per_day}</td>
             <td class="num">${a.rem_rate}%</td>
+            <td>${weekStripHtml(a.weekly, ctx.manifest.weeks)}</td>
             <td>${clockStripHtml(a.hours_24)}</td>
             <td>${tzPill(a.tz)}</td>
             <td class="muted" style="font-size:11.5px">${esc((a.bot_reasons || []).join(" · ") || "High comment prefix repetition")}</td>
@@ -163,25 +161,14 @@ export function createBotsView(ctx, nav) {
         });
       } else if (state.mode === "snipers") {
         b.innerHTML = `<div class="table-wrap"><table class="data">
-          <thead>
-            <tr>
-              <th>User</th>
-              <th class="num">Sticky Snipes (&lt;120s) ↓</th>
-              <th class="num">Sub-60s Cmts</th>
-              <th class="num">Sub-60s %</th>
-              <th class="num">Avg Cmt Score</th>
-              <th class="num">Total Cmts</th>
-              <th>24h Clock</th>
-              <th>Est. TZ</th>
-            </tr>
-          </thead>
+          <thead><tr><th>User</th>${th("sticky_snipes", "Sticky Snipes")}${th("fast_cmts", "Sub-60s")}${th("fast_rate", "Sub-60s %")}${th("avg_cmt_score", "Avg Score")}${th("comments", "Total Cmts")}<th>Activity</th><th>24h Clock</th><th>Est. TZ</th></tr></thead>
           <tbody id="botTbody"></tbody>
         </table></div><div id="botSentinel" class="scroll-sentinel">Loading more…</div>`;
         mountInfiniteList({
           targetEl: b.querySelector("#botTbody"),
           sentinelEl: b.querySelector("#botSentinel"),
           statusEl,
-          items: snipers,
+          items: list,
           pageSize: 40,
           renderItem: (a) => `<tr>
             <td>${authorHtml(a.author, a.tier, a)}</td>
@@ -190,35 +177,30 @@ export function createBotsView(ctx, nav) {
             <td class="num">${a.fast_rate}%</td>
             <td class="num">${a.avg_cmt_score}</td>
             <td class="num">${fmtInt(a.comments)}</td>
+            <td>${weekStripHtml(a.weekly, ctx.manifest.weeks)}</td>
             <td>${clockStripHtml(a.hours_24)}</td>
             <td>${tzPill(a.tz)}</td>
           </tr>`,
         });
       } else {
         b.innerHTML = `<div class="table-wrap"><table class="data">
-          <thead>
-            <tr>
-              <th>User</th>
-              <th class="num">Shill Score ↓</th>
-              <th>Primary Target</th>
-              <th class="num">Posts</th>
-              <th class="num">Comments</th>
-              <th class="num">Stickies</th>
-              <th>Evidence</th>
-            </tr>
-          </thead>
+          <thead><tr><th>User</th>${th("shill_score", "Shill Score")}<th>Status</th><th>Primary Target</th><th>Activity</th><th>24h Clock</th><th>Est. TZ</th>${th("posts", "Posts")}${th("comments", "Cmts")}${th("stickies", "Stickies")}<th>Evidence</th></tr></thead>
           <tbody id="botTbody"></tbody>
         </table></div><div id="botSentinel" class="scroll-sentinel">Loading more…</div>`;
         mountInfiniteList({
           targetEl: b.querySelector("#botTbody"),
           sentinelEl: b.querySelector("#botSentinel"),
           statusEl,
-          items: shills,
+          items: list,
           pageSize: 40,
           renderItem: (a) => `<tr>
             <td>${authorHtml(a.author, a.tier, a)}</td>
             <td class="num"><span class="sig-pill sig-shill">${a.shill_score}</span></td>
+            <td>${endStateBadge(a.end_state, a.gone_days)}</td>
             <td class="mono">${esc(a.shill_target)}</td>
+            <td>${weekStripHtml(a.weekly, ctx.manifest.weeks)}</td>
+            <td>${clockStripHtml(a.hours_24)}</td>
+            <td>${tzPill(a.tz)}</td>
             <td class="num">${fmtInt(a.posts)}</td>
             <td class="num">${fmtInt(a.comments)}</td>
             <td class="num">${fmtInt(a.stickies)}</td>
@@ -226,14 +208,24 @@ export function createBotsView(ctx, nav) {
           </tr>`,
         });
       }
+
+      b.querySelectorAll("th[data-bsort]").forEach((hdr) => {
+        hdr.addEventListener("click", () => {
+          const k = hdr.dataset.bsort;
+          if (state.sortKey === k) state.sortDir *= -1;
+          else {
+            state.sortKey = k;
+            state.sortDir = -1;
+          }
+          draw();
+        });
+      });
     };
 
     el.querySelectorAll("#botModeBar .seg-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
-        state.mode = btn.dataset.m;
-        el.querySelectorAll("#botModeBar .seg-btn").forEach((x) => x.classList.toggle("active", x === btn));
+        setSubtab(btn.dataset.m);
         nav?.syncSubtabs?.();
-        draw();
       });
     });
 

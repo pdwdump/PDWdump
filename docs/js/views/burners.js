@@ -16,7 +16,8 @@ const OUTCOME_FILTERS = [
 export function createBurnersView(ctx, nav) {
   const state = {
     outcome: "all",
-    sortBy: "recent_impact", // recent_impact | recent_date | burner_score | volume | nukes
+    sortBy: "burner_rank",
+    sortDir: -1,
     query: "",
   };
   let container = null;
@@ -96,16 +97,7 @@ export function createBurnersView(ctx, nav) {
               (f) => `<button class="seg-btn ${f.key === state.outcome ? "active" : ""}" data-out="${f.key}">${f.label}</button>`
             ).join("")}
           </div>
-          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-            <input id="brnSearch" class="input" type="search" placeholder="Search username (e.g. deepstate)…" value="${esc(state.query)}" />
-            <select id="brnSort" class="input">
-              <option value="recent_impact" ${state.sortBy === "recent_impact" ? "selected" : ""}>Sort: Recent &amp; Consequential</option>
-              <option value="recent_date" ${state.sortBy === "recent_date" ? "selected" : ""}>Sort: Most Recently Vanished</option>
-              <option value="burner_score" ${state.sortBy === "burner_score" ? "selected" : ""}>Sort: Burner Intensity</option>
-              <option value="volume" ${state.sortBy === "volume" ? "selected" : ""}>Sort: Total Actions</option>
-              <option value="nukes" ${state.sortBy === "nukes" ? "selected" : ""}>Sort: Total Nukes</option>
-            </select>
-          </div>
+          <input id="brnSearch" class="input" type="search" placeholder="Search username (e.g. deepstate)…" value="${esc(state.query)}" />
         </div>
         <div id="brnStatus" class="mono muted" style="font-size:11.5px;margin-bottom:8px"></div>
         <div class="table-wrap"><table class="data">
@@ -114,11 +106,11 @@ export function createBurnersView(ctx, nav) {
               <th>User</th>
               <th>Outcome</th>
               <th>Weekly Trajectory</th>
-              <th class="num">First → Last</th>
-              <th class="num">Total</th>
-              <th class="num">Act/Day</th>
-              <th class="num">Rem %</th>
-              <th class="num">Nuked</th>
+              <th class="num sortable" data-bsort="last_day">First → Last</th>
+              <th class="num sortable" data-bsort="volume">Total</th>
+              <th class="num sortable" data-bsort="actions_per_day">Act/Day</th>
+              <th class="num sortable" data-bsort="rem_rate">Rem %</th>
+              <th class="num sortable" data-bsort="nuked">Nuked</th>
               <th>Age</th>
               <th>Lifecycle Signature</th>
             </tr>
@@ -218,17 +210,11 @@ export function createBurnersView(ctx, nav) {
         return true;
       });
 
-      const sorters = {
-        recent_impact: (a, b) => b.burner_rank - a.burner_rank || b.last_day.localeCompare(a.last_day),
-        recent_date: (a, b) =>
-          (a.end_state === "active" ? 1 : 0) - (b.end_state === "active" ? 1 : 0) ||
-          b.last_day.localeCompare(a.last_day) ||
-          b.burner_score - a.burner_score,
-        burner_score: (a, b) => b.burner_score - a.burner_score || b.actions_per_day - a.actions_per_day,
-        volume: (a, b) => b.posts + b.comments - (a.posts + a.comments),
-        nukes: (a, b) => b.nuked - a.nuked || b.removed - a.removed,
-      };
-      rows.sort(sorters[state.sortBy] || sorters.recent_impact);
+      const getVal = (a, k) => (k === "volume" ? a.posts + a.comments : a[k] || 0);
+      rows.sort((a, b) => {
+        if (state.sortBy === "last_day") return state.sortDir * String(a.last_day || "").localeCompare(String(b.last_day || ""));
+        return state.sortDir * (getVal(a, state.sortBy) - getVal(b, state.sortBy));
+      });
 
       mountInfiniteList({
         targetEl: el.querySelector("#brnTbody"),
@@ -262,9 +248,16 @@ export function createBurnersView(ctx, nav) {
       state.query = e.target.value;
       draw();
     });
-    el.querySelector("#brnSort").addEventListener("change", (e) => {
-      state.sortBy = e.target.value;
-      draw();
+    el.querySelectorAll("th[data-bsort]").forEach((hdr) => {
+      hdr.addEventListener("click", () => {
+        const k = hdr.dataset.bsort;
+        if (state.sortBy === k) state.sortDir *= -1;
+        else {
+          state.sortBy = k;
+          state.sortDir = -1;
+        }
+        draw();
+      });
     });
 
     draw();

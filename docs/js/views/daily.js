@@ -1,4 +1,4 @@
-// Dedicated Daily Explorer: Clean 2-Column Calendar + Notable Days Header & Full Day Dossier
+// Timespan Explorer: Dedicated Local Timespan Selector (defaults to Past 7 Days) + Calendar + Top Posts, Most Discussed, Stickies, Top Comments, Vote Anomalies & Removals/Bans
 
 import {
   authorHtml,
@@ -6,60 +6,72 @@ import {
   fmtDurMin,
   fmtInt,
   loadDay,
+  mountInfiniteList,
 } from "../api.js";
-import { renderHourlyChart } from "../charts.js";
-import { openPostDrawer } from "../drawer.js";
-
-const METRICS = [
-  { key: "anomaly", label: "Anomaly", rgb: "245, 158, 11" },
-  { key: "stickies", label: "Stickies", rgb: "245, 158, 11" },
-  { key: "removals", label: "Removals", rgb: "251, 113, 133" },
-  { key: "vote_spikes", label: "Votes", rgb: "167, 139, 250" },
-];
+import { renderChart, renderHourlyChart } from "../charts.js";
 
 const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 export function createDailyView(ctx, nav) {
-  const daysList = ctx.manifest.calendar;
+  const daysList = ctx.manifest.calendar || [];
   const dayMap = new Map(daysList.map((d) => [d.day, d]));
-  const months = ctx.manifest.months;
-  const latestDay = daysList[daysList.length - 1]?.day;
+  const months = ctx.manifest.months || [];
+  const minDay = daysList[0]?.day || "";
+  const latestDay = daysList[daysList.length - 1]?.day || "";
+  const default7dFrom = daysList[Math.max(0, daysList.length - 7)]?.day || minDay;
 
   const state = {
-    metric: "anomaly",
-    selectedDay: latestDay,
+    preset: "7d", // 7d | 14d | 30d | 1d | all | custom
+    from: default7dFrom,
+    to: latestDay,
     pickerMonth: latestDay ? latestDay.slice(0, 7) : months[0],
-    dayTab: "stickies",
+    tab: "top_posts", // top_posts | most_discussed | stickies | top_comments | anomalies | removals
+    query: "",
   };
 
   let container = null;
+  let loadSeq = 0;
 
   function getSubtabs() {
     return [
+      { key: "top_posts", label: "Top Posts" },
+      { key: "most_discussed", label: "Most Comments" },
       { key: "stickies", label: "Stickies" },
       { key: "top_comments", label: "Top Comments" },
       { key: "anomalies", label: "Vote Anomalies" },
-      { key: "removals", label: "Removals & Nukes" },
-      { key: "authors", label: "Notable Users" },
+      { key: "removals", label: "Removals & Bans" },
     ];
   }
-  function getActiveSubtab() { return state.dayTab; }
+  function getActiveSubtab() { return state.tab; }
   function setSubtab(key) {
-    state.dayTab = key;
-    if (container) loadAndRenderDay();
+    state.tab = key;
+    if (container) renderContent();
+  }
+
+  function applyPreset(preset) {
+    state.preset = preset;
+    if (preset === "all") {
+      state.from = minDay;
+      state.to = latestDay;
+    } else if (preset === "1d") {
+      state.from = state.to || latestDay;
+      state.to = state.from;
+    } else if (preset === "7d" || preset === "14d" || preset === "30d") {
+      const n = parseInt(preset, 10);
+      const slice = daysList.slice(-n);
+      state.from = slice[0]?.day || minDay;
+      state.to = latestDay;
+    }
+    state.pickerMonth = state.to.slice(0, 7);
   }
 
   function selectDay(day) {
     if (!dayMap.has(day)) return;
-    state.selectedDay = day;
+    state.preset = "1d";
+    state.from = day;
+    state.to = day;
     state.pickerMonth = day.slice(0, 7);
     if (container) render(container);
-  }
-
-  function stepDay(delta) {
-    const idx = daysList.findIndex((d) => d.day === state.selectedDay);
-    const next = daysList[idx + delta];
-    if (next) selectDay(next.day);
   }
 
   function stepMonth(delta) {
@@ -67,27 +79,30 @@ export function createDailyView(ctx, nav) {
     const nextYm = months[idx + delta];
     if (!nextYm) return;
     state.pickerMonth = nextYm;
-    const first = daysList.find((d) => d.day.startsWith(nextYm));
-    if (first) state.selectedDay = first.day;
     if (container) render(container);
+  }
+
+  function getSpanDays() {
+    return daysList.filter((d) => d.day >= state.from && d.day <= state.to);
   }
 
   function render(el) {
     container = el;
-    const mSpec = METRICS.find((m) => m.key === state.metric) || METRICS[0];
-    const maxVal = Math.max(1, ...daysList.map((d) => d[state.metric] || 0));
+    const spanDays = getSpanDays();
+    const isSingle = spanDays.length === 1;
+    const totPosts = spanDays.reduce((s, d) => s + d.posts, 0);
+    const totCmts = spanDays.reduce((s, d) => s + d.comments, 0);
+    const totStickies = spanDays.reduce((s, d) => s + d.stickies, 0);
+    const totRems = spanDays.reduce((s, d) => s + d.removals, 0);
+    const totNukes = spanDays.reduce((s, d) => s + d.nukes, 0);
+    const totBanned = spanDays.reduce((s, d) => s + (d.banned_users || 0), 0);
 
     const ym = state.pickerMonth;
     const y = Number(ym.slice(0, 4));
     const mIdx = Number(ym.slice(5, 7)) - 1;
     const firstDow = (new Date(Date.UTC(y, mIdx, 1)).getUTCDay() + 6) % 7;
     const daysInMonth = new Date(Date.UTC(y, mIdx + 1, 0)).getUTCDate();
-    const mDays = daysList.filter((d) => d.day.startsWith(ym));
-
-    // Top 5 notable days in this month by the active calendar metric
-    const hotDays = [...mDays]
-      .sort((a, b) => (b[state.metric] || 0) - (a[state.metric] || 0))
-      .slice(0, 6);
+    const maxRem = Math.max(1, ...daysList.map((d) => d.removals || 0));
 
     let cells = "";
     for (let i = 0; i < firstDow; i++) cells += `<div class="cal-cell empty"></div>`;
@@ -98,23 +113,28 @@ export function createDailyView(ctx, nav) {
         cells += `<div class="cal-cell empty" style="opacity:0.2">${dayNum}</div>`;
         continue;
       }
-      const val = info[state.metric] || 0;
-      const alpha = val === 0 ? 0.05 : Math.min(0.92, 0.14 + 0.78 * Math.sqrt(val / maxVal));
-      const isSel = state.selectedDay === ds;
-      const tip = `${ds} | anomaly ${info.anomaly} | ${info.stickies} stickies | ${info.removals} rem (${info.nukes} nuke) | ${info.vote_spikes} vote`;
-      cells += `<div class="cal-cell ${isSel ? "selected" : ""}" data-day="${ds}" style="background:rgba(${mSpec.rgb}, ${alpha.toFixed(2)})" title="${esc(tip)}">${dayNum}</div>`;
+      const inRange = ds >= state.from && ds <= state.to;
+      const alpha = info.removals === 0 ? 0.06 : Math.min(0.85, 0.14 + 0.7 * Math.sqrt(info.removals / maxRem));
+      const tip = `${ds} | ${info.comments} cmts | ${info.posts} posts | ${info.removals} rem | ${info.banned_users || 0} banned`;
+      cells += `<div class="cal-cell ${inRange ? "selected" : ""}" data-day="${ds}" style="background:rgba(245, 158, 11, ${alpha.toFixed(2)})" title="${esc(tip)}">${dayNum}</div>`;
     }
 
-    const selInfo = dayMap.get(state.selectedDay);
-
     container.innerHTML = `
+      <div class="view-header">
+        <div>
+          <h1 class="view-title">Timespan Explorer</h1>
+          <div class="view-sub">Inspect any window from a single day up to the full archive (defaults to past 7 days). Independent of the sitewide span bar.</div>
+        </div>
+        <input id="tsSearch" class="input" type="search" placeholder="Filter titles, users, text…" value="${esc(state.query)}" />
+      </div>
+
+      <!-- Dedicated Timespan Selector + Compact Month Calendar -->
       <div class="card" style="margin-bottom:14px">
         <div class="daily-top-grid">
-          <!-- Left: Crisp Single-Month Calendar -->
           <div>
             <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:8px">
-              <button class="btn btn-sm" id="dailyPrevMonth" title="Previous month">‹</button>
-              <select id="dailyMonthSel" class="input" style="flex:1;text-align:center;padding:4px 6px">
+              <button class="btn btn-sm" id="tsPrevMonth" title="Previous month">‹</button>
+              <select id="tsMonthSel" class="input" style="flex:1;text-align:center;padding:4px 6px">
                 ${months
                   .map((m) => {
                     const mi = Number(m.slice(5, 7)) - 1;
@@ -122,271 +142,320 @@ export function createDailyView(ctx, nav) {
                   })
                   .join("")}
               </select>
-              <button class="btn btn-sm" id="dailyNextMonth" title="Next month">›</button>
+              <button class="btn btn-sm" id="tsNextMonth" title="Next month">›</button>
             </div>
             <div class="cal-dow-row">${["M", "T", "W", "T", "F", "S", "S"].map((x) => `<div class="cal-dow">${x}</div>`).join("")}</div>
             <div class="cal-days-grid">${cells}</div>
+            <div class="mono muted" style="font-size:10px;margin-top:6px;text-align:center">Click any day to isolate 24h view</div>
           </div>
 
-          <!-- Right: Selected Day Controls & Notable Days Quick-Jump -->
-          <div>
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px">
-              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-                <button class="btn btn-sm" id="dailyPrevBtn" title="Previous day">← Prev</button>
-                <span style="font-size:18px;font-weight:700;font-family:var(--mono)">${esc(state.selectedDay)}</span>
-                <button class="btn btn-sm" id="dailyNextBtn" title="Next day">Next →</button>
-                ${selInfo ? `<span class="sig-pill ${selInfo.anomaly >= 60 ? "sig-mod" : selInfo.anomaly >= 35 ? "sig-power" : "sig-ok"}">Anomaly ${selInfo.anomaly}/100</span>` : ""}
+          <div style="display:flex;flex-direction:column;gap:12px">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+              <div class="seg-bar" id="tsPresetBar">
+                ${[
+                  ["7d", "Past 7d"],
+                  ["14d", "Past 14d"],
+                  ["30d", "Past 30d"],
+                  ["1d", "Single Day"],
+                  ["all", "All"],
+                ]
+                  .map(([k, lbl]) => `<button class="seg-btn ${state.preset === k ? "active" : ""}" data-preset="${k}">${lbl}</button>`)
+                  .join("")}
               </div>
-              <div class="seg-bar" id="dailyMetricBar">
-                ${METRICS.map((m) => `<button class="seg-btn ${m.key === state.metric ? "active" : ""}" data-metric="${m.key}">${m.label}</button>`).join("")}
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                <input type="date" id="tsFrom" class="input" value="${state.from}" min="${minDay}" max="${latestDay}" />
+                <span class="muted">→</span>
+                <input type="date" id="tsTo" class="input" value="${state.to}" min="${minDay}" max="${latestDay}" />
+                <span class="mono muted" style="font-size:11px">${spanDays.length}d</span>
               </div>
             </div>
 
-            ${
-              selInfo
-                ? `<div class="grid-5" style="margin-bottom:12px">
-                    <div class="kpi-tile"><div class="kpi-label">Posts</div><div class="kpi-val">${fmtInt(selInfo.posts)}</div></div>
-                    <div class="kpi-tile"><div class="kpi-label">Comments</div><div class="kpi-val">${fmtInt(selInfo.comments)}</div></div>
-                    <div class="kpi-tile"><div class="kpi-label">Stickies</div><div class="kpi-val" style="color:var(--amber)">${fmtInt(selInfo.stickies)}</div></div>
-                    <div class="kpi-tile"><div class="kpi-label">Removals</div><div class="kpi-val" style="color:var(--rose)">${fmtInt(selInfo.removals)}</div><div class="kpi-note">${selInfo.nukes} nuked</div></div>
-                    <div class="kpi-tile"><div class="kpi-label">Vote Spikes</div><div class="kpi-val" style="color:var(--violet)">${fmtInt(selInfo.vote_spikes)}</div></div>
-                  </div>`
-                : ""
-            }
-
-            <div class="kpi-label">Top ${mSpec.label} Days in ${MONTH_NAMES[mIdx]} ${y}</div>
-            <div class="hot-day-list">
-              ${hotDays
-                .map(
-                  (hd) => `<button class="hot-day-chip ${hd.day === state.selectedDay ? "active" : ""}" data-jump-day="${hd.day}">${hd.day.slice(5)} · ${mSpec.label.toLowerCase()} ${fmtInt(hd[state.metric])}</button>`
-                )
-                .join("")}
+            <div class="grid-5">
+              <div class="kpi-tile"><div class="kpi-label">Posts</div><div class="kpi-val">${fmtInt(totPosts)}</div><div class="kpi-note">${fmtInt(Math.round(totPosts / Math.max(1, spanDays.length)))}/day</div></div>
+              <div class="kpi-tile"><div class="kpi-label">Comments</div><div class="kpi-val">${fmtInt(totCmts)}</div><div class="kpi-note">${fmtInt(Math.round(totCmts / Math.max(1, spanDays.length)))}/day</div></div>
+              <div class="kpi-tile"><div class="kpi-label">Stickies</div><div class="kpi-val" style="color:var(--amber)">${fmtInt(totStickies)}</div><div class="kpi-note">${(totStickies / Math.max(1, spanDays.length)).toFixed(1)}/day</div></div>
+              <div class="kpi-tile"><div class="kpi-label">Cmts Removed</div><div class="kpi-val" style="color:var(--rose)">${fmtInt(totRems)}</div><div class="kpi-note">${fmtInt(totNukes)} nuked</div></div>
+              <div class="kpi-tile"><div class="kpi-label">Users Banned</div><div class="kpi-val" style="color:var(--rose)">${fmtInt(totBanned)}</div><div class="kpi-note">banned or muzzled</div></div>
             </div>
           </div>
         </div>
       </div>
 
-      <div id="dailyDossierWrap"></div>
+      <div id="tsBodyWrap"></div>
     `;
 
-    container.querySelector("#dailyPrevMonth").addEventListener("click", () => stepMonth(-1));
-    container.querySelector("#dailyNextMonth").addEventListener("click", () => stepMonth(1));
-    container.querySelector("#dailyPrevBtn").addEventListener("click", () => stepDay(-1));
-    container.querySelector("#dailyNextBtn").addEventListener("click", () => stepDay(1));
-    container.querySelector("#dailyMonthSel").addEventListener("change", (e) => {
+    container.querySelector("#tsPrevMonth").addEventListener("click", () => stepMonth(-1));
+    container.querySelector("#tsNextMonth").addEventListener("click", () => stepMonth(1));
+    container.querySelector("#tsMonthSel").addEventListener("change", (e) => {
       state.pickerMonth = e.target.value;
-      const firstOfMonth = daysList.find((d) => d.day.startsWith(state.pickerMonth));
-      if (firstOfMonth) state.selectedDay = firstOfMonth.day;
       render(container);
     });
-    container.querySelectorAll("#dailyMetricBar .seg-btn").forEach((b) => {
+    container.querySelectorAll(".cal-cell[data-day]").forEach((c) => {
+      c.addEventListener("click", () => selectDay(c.dataset.day));
+    });
+    container.querySelectorAll("#tsPresetBar .seg-btn").forEach((b) => {
       b.addEventListener("click", () => {
-        state.metric = b.dataset.metric;
+        applyPreset(b.dataset.preset);
         render(container);
       });
     });
-    container.querySelectorAll(".cal-cell[data-day], .hot-day-chip[data-jump-day]").forEach((c) => {
-      c.addEventListener("click", () => selectDay(c.dataset.day || c.dataset.jumpDay));
+    container.querySelector("#tsFrom").addEventListener("change", (e) => {
+      if (!e.target.value) return;
+      state.from = e.target.value;
+      if (state.from > state.to) state.to = state.from;
+      state.preset = state.from === state.to ? "1d" : "custom";
+      render(container);
+    });
+    container.querySelector("#tsTo").addEventListener("change", (e) => {
+      if (!e.target.value) return;
+      state.to = e.target.value;
+      if (state.to < state.from) state.from = state.to;
+      state.preset = state.from === state.to ? "1d" : "custom";
+      render(container);
+    });
+    container.querySelector("#tsSearch").addEventListener("input", (e) => {
+      state.query = e.target.value;
+      renderContent();
     });
 
-    loadAndRenderDay();
+    renderContent();
   }
 
-  async function loadAndRenderDay() {
-    const wrap = container.querySelector("#dailyDossierWrap");
-    wrap.innerHTML = `<div class="card mono muted" style="text-align:center;padding:28px">Loading ${state.selectedDay}…</div>`;
-    const d = await loadDay(state.selectedDay);
-    const s = d.summary;
+  async function renderContent() {
+    const mySeq = ++loadSeq;
+    const wrap = container.querySelector("#tsBodyWrap");
+    const spanDays = getSpanDays();
+    const isSingle = spanDays.length === 1;
+    const inLocalSpan = (d) => d && d >= state.from && d <= state.to;
 
-    const bannedToday = d.banned_users || [];
+    // For single day OR <= 14 days, load daily dossiers (cached, ~15 KB each) so Top Comments, Stickies & Removals are exact!
+    // For > 14 days, load the latest 7 days of dossiers for removals/top_comments + use posts_hub & ops for full span.
+    const daysToFetch = spanDays.length <= 14 ? spanDays.map((d) => d.day) : spanDays.slice(-7).map((d) => d.day);
+    wrap.innerHTML = `<div class="card mono muted" style="text-align:center;padding:22px">Loading timespan data (${state.from} → ${state.to})…</div>`;
+    const dossiers = await Promise.all(daysToFetch.map((d) => loadDay(d).catch(() => null)));
+    if (mySeq !== loadSeq) return;
+    const validDossiers = dossiers.filter(Boolean);
+
+    const hub = ctx.manifest.posts_hub || {};
+    const rOps = ctx.manifest.radar || {};
+    const q = state.query.trim().toLowerCase();
+    const matchText = (...fields) => !q || fields.some((f) => String(f || "").toLowerCase().includes(q));
+
+    const topPosts = (hub.top_score || []).filter((p) => inLocalSpan(p.day) && matchText(p.title, p.author, p.domain));
+    const mostDiscussed = (hub.top_comments || []).filter((p) => inLocalSpan(p.day) && matchText(p.title, p.author, p.domain));
+
+    const allStickies = validDossiers
+      .flatMap((d) => (d.stickies || []).map((p) => ({ ...p, day: d.day, month: d.month })))
+      .filter((p) => matchText(p.title, p.author, p.domain))
+      .sort((a, b) => b.peak_score - a.peak_score);
+
+    const allTopCmts = validDossiers
+      .flatMap((d) => (d.top_comments || []).map((c) => ({ ...c, day: d.day, month: d.month })))
+      .filter((c) => matchText(c.text, c.author, c.post_title))
+      .sort((a, b) => b.score - a.score);
+
+    const allRemovals = validDossiers
+      .flatMap((d) => (d.removals || []).map((rm) => ({ ...rm, day: d.day, month: d.month })))
+      .filter((rm) => matchText(rm.snippet, rm.author, rm.post_title, rm.source));
+
+    const allBannedUsers = validDossiers
+      .flatMap((d) => (d.banned_users || []).map((u) => ({ ...u, day: d.day })))
+      .filter((u) => matchText(u.author));
+
+    const spanSilent = (rOps.silent_boosts || []).filter((p) => inLocalSpan(p.day) && matchText(p.title, p.author));
+    const spanFlat = (rOps.flat_jumps || []).filter((p) => inLocalSpan(p.day) && matchText(p.title, p.author));
+    const spanSpikes = (rOps.fast_comment_spikes || []).filter((sp) => inLocalSpan(sp.day) && matchText(sp.snippet, sp.author, sp.post_title));
+
     const tabs = [
-      { key: "stickies", label: `Stickies (${d.stickies.length})` },
-      { key: "top_comments", label: `Top Comments (${(d.top_comments || []).length})` },
-      { key: "anomalies", label: `Vote Anomalies (${d.flagged_posts.length + d.vote_spikes.length})` },
-      { key: "removals", label: `Removals & Bans (${d.removals.length} · ${bannedToday.length} users)` },
-      { key: "authors", label: `Notable Users (${d.flagged_authors.length})` },
+      { key: "top_posts", label: `Top Posts (${topPosts.length})` },
+      { key: "most_discussed", label: `Most Comments (${mostDiscussed.length})` },
+      { key: "stickies", label: `Stickies (${allStickies.length})` },
+      { key: "top_comments", label: `Top Comments (${allTopCmts.length})` },
+      { key: "anomalies", label: `Vote Anomalies (${spanSilent.length + spanFlat.length + spanSpikes.length})` },
+      { key: "removals", label: `Removals & Bans (${allRemovals.length} · ${allBannedUsers.length} users)` },
     ];
 
     wrap.innerHTML = `
       <div class="card">
         <div class="card-head">
-          <div class="card-title">24-Hour UTC Activity, Stickies &amp; Comment Removals (${esc(d.day)})</div>
-          <div class="mono muted" style="font-size:11.5px">hi-reg: ${s.hi_reg} pts · sticky avg: ${s.sticky_avg} pts · ${fmtInt(s.removals)} cmts rem · <span style="color:var(--rose)">${bannedToday.length} users banned/muzzled</span></div>
+          <div class="card-title">${isSingle ? `24-Hour UTC Activity &amp; Comment Removals (${esc(state.from)})` : `Daily Activity, Comment Removals &amp; User Bans (${esc(state.from)} → ${esc(state.to)})`}</div>
+          <div id="tsStatus" class="mono muted" style="font-size:11.5px"></div>
         </div>
-
-        <div class="chart-box-sm" style="margin-bottom:14px"><canvas id="dayHourlyChart"></canvas></div>
+        <div class="chart-box-sm" style="margin-bottom:14px"><canvas id="tsMainChart"></canvas></div>
 
         <div style="margin-bottom:12px">
-          <div class="seg-bar" id="dayTabBar">
-            ${tabs.map((t) => `<button class="seg-btn ${t.key === state.dayTab ? "active" : ""}" data-tab="${t.key}">${t.label}</button>`).join("")}
+          <div class="seg-bar" id="tsTabBar">
+            ${tabs.map((t) => `<button class="seg-btn ${t.key === state.tab ? "active" : ""}" data-tab="${t.key}">${t.label}</button>`).join("")}
           </div>
         </div>
-
-        <div id="dayTabBody"></div>
+        <div id="tsTabBody"></div>
       </div>
     `;
 
-    renderHourlyChart("dayHourlyChart", d.hourly);
+    // Render either 24h Hourly chart (for single day) OR Daily Activity + Removals + Bans chart (for multi-day span)
+    if (isSingle && validDossiers[0]) {
+      renderHourlyChart("tsMainChart", validDossiers[0].hourly);
+    } else {
+      renderChart("tsMainChart", {
+        type: "bar",
+        data: {
+          labels: spanDays.map((d) => d.day.slice(5)),
+          datasets: [
+            { label: "Comments", data: spanDays.map((d) => d.comments), backgroundColor: "rgba(34, 211, 238, 0.30)", borderColor: "#22d3ee", borderWidth: 1, yAxisID: "y" },
+            { label: "Posts", data: spanDays.map((d) => d.posts), backgroundColor: "rgba(167, 139, 250, 0.42)", borderColor: "#a78bfa", borderWidth: 1, yAxisID: "y" },
+            { type: "line", label: "Comment Removals", data: spanDays.map((d) => d.removals), borderColor: "#fb7185", backgroundColor: "rgba(251, 113, 133, 0.14)", fill: true, tension: 0.22, pointRadius: 2.5, yAxisID: "y1" },
+            { type: "line", label: "Users Banned/Muzzled", data: spanDays.map((d) => d.banned_users || 0), borderColor: "#f59e0b", borderDash: [4, 3], tension: 0.22, pointRadius: 2.5, yAxisID: "y1" },
+          ],
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          animation: { duration: 180 },
+          plugins: {
+            legend: { labels: { color: "#b5c0d2", font: { family: "'IBM Plex Mono', monospace", size: 10.5 }, boxWidth: 10 } },
+          },
+          scales: {
+            x: { grid: { color: "rgba(35,45,63,0.5)" }, ticks: { color: "#79879e", font: { family: "'IBM Plex Mono', monospace", size: 10 } } },
+            y: { grid: { color: "rgba(35,45,63,0.5)" }, ticks: { color: "#79879e", font: { family: "'IBM Plex Mono', monospace", size: 10 } } },
+            y1: { position: "right", beginAtZero: true, grid: { drawOnChartArea: false }, ticks: { color: "#fb7185", font: { family: "'IBM Plex Mono', monospace", size: 10 } } },
+          },
+        },
+      });
+    }
 
-    const renderTab = () => {
-      const tb = wrap.querySelector("#dayTabBody");
-      if (state.dayTab === "stickies") {
-        tb.innerHTML = d.stickies.length
-          ? `<div class="table-wrap"><table class="data">
-              <thead><tr><th>Title</th><th>Author</th><th class="num">TTL</th><th class="num">Dur</th><th class="num">Score</th><th class="num">Cmts</th><th class="num">Lift</th></tr></thead>
-              <tbody>
-                ${d.stickies
-                  .map(
-                    (p, idx) => `<tr class="clickable" data-sticky-idx="${idx}">
-                      <td><span class="post-link">${esc(p.title)}</span><div class="mono muted" style="font-size:10.5px">${esc(p.domain || "self")}${p.x_handle ? ` · @${esc(p.x_handle)}` : ""}</div></td>
-                      <td>${authorHtml(p.author, p.tier)}</td>
-                      <td class="num">${fmtDurMin(p.ttl_min)}</td>
-                      <td class="num">${fmtDurMin(p.dur_min)}</td>
-                      <td class="num">${fmtInt(p.peak_score)}</td>
-                      <td class="num">${fmtInt(p.peak_comments)}</td>
-                      <td class="num">${p.lift != null ? `<span class="sig-pill ${p.lift >= 2 ? "sig-power" : ""}">${p.lift}x</span>` : "—"}</td>
-                    </tr>`
-                  )
-                  .join("")}
-              </tbody>
-            </table></div>`
-          : `<div class="muted">No real-flagged stickies on ${d.day}.</div>`;
+    const tb = wrap.querySelector("#tsTabBody");
+    const statusEl = wrap.querySelector("#tsStatus");
 
-        tb.querySelectorAll("tr[data-sticky-idx]").forEach((tr) => {
-          tr.addEventListener("click", (e) => {
-            if (e.target.closest(".author-link")) return;
-            const item = d.stickies[Number(tr.dataset.stickyIdx)];
-            openPostDrawer({ ...item, month: d.month, is_stickied: true });
-          });
-        });
-      } else if (state.dayTab === "top_comments") {
-        const tcList = d.top_comments || [];
-        tb.innerHTML = tcList.length
-          ? tcList
-              .map(
-                (c) => `<div class="evidence-item">
-                  <div class="evidence-meta">
-                    <span class="sig-pill sig-ok">+${fmtInt(c.score)} pts</span>
-                    ${authorHtml(c.author, c.tier)}
-                    ${c.is_sticky_post ? '<span class="sig-pill sig-power">sticky thread</span>' : ""}
-                    <span class="post-link muted" data-post-id="${c.post_id}" data-post-uuid="${esc(c.post_uuid || "")}" data-post-month="${d.month}">on: ${esc(c.post_title || "#" + c.post_id)}</span>
-                  </div>
-                  <div class="evidence-text">${esc(c.text)}</div>
-                </div>`
-              )
-              .join("")
-          : `<div class="muted">No top comments captured on ${d.day}.</div>`;
-      } else if (state.dayTab === "anomalies") {
-        tb.innerHTML = `
-          <div class="kpi-label" style="margin-bottom:6px">Flagged Posts (${d.flagged_posts.length}) — silent boosts, flat-discussion jumps, instant/failed stickies</div>
-          ${
-            d.flagged_posts.length
-              ? `<div class="table-wrap" style="margin-bottom:14px"><table class="data">
-                  <thead><tr><th>Post</th><th>Author</th><th>Flags</th><th class="num">Score</th><th class="num">Cmts</th><th class="num">Flat Jump</th></tr></thead>
-                  <tbody>${d.flagged_posts
-                    .map(
-                      (p) => `<tr class="clickable" data-post-id="${p.id}" data-post-uuid="${esc(p.uuid || "")}" data-post-month="${d.month}">
-                        <td><span class="post-link">${esc(p.title)}</span></td>
-                        <td>${authorHtml(p.author, p.tier)}</td>
-                        <td>${p.flags.map((f) => `<span class="sig-pill ${f.includes("sticky") ? "sig-power" : "sig-vote"}" style="margin-right:3px">${esc(f)}</span>`).join("")}</td>
-                        <td class="num">${fmtInt(p.peak_score)}</td>
-                        <td class="num">${fmtInt(p.peak_comments)}</td>
-                        <td class="num">${p.flat_jump_score ? `+${p.flat_jump_score} (+${p.flat_jump_cmts}c / ${p.flat_jump_dt_min}m)` : "—"}</td>
-                      </tr>`
-                    )
-                    .join("")}</tbody>
-                </table></div>`
-              : `<div class="muted" style="margin-bottom:12px">No flagged posts on ${d.day}.</div>`
-          }
-          <div class="kpi-label" style="margin-bottom:6px">Fast Comment Vote-Bombs ≤75m (${d.vote_spikes.length})</div>
-          ${
-            d.vote_spikes.length
-              ? d.vote_spikes
-                  .map(
-                    (sp) => `<div class="evidence-item">
-                      <div class="evidence-meta">
-                        ${authorHtml(sp.author, sp.tier)}
-                        <span class="sig-pill sig-vote">+${sp.delta_score} pts in ${sp.dt_min}m (${sp.vel_hr}/hr)</span>
-                        <span class="post-link muted" data-post-id="${sp.post_id}" data-post-uuid="${esc(sp.post_uuid || "")}" data-post-month="${d.month}">on: ${esc(sp.post_title)}</span>
-                      </div>
-                      ${sp.snippet ? `<div class="evidence-text">${esc(sp.snippet)}</div>` : ""}
-                    </div>`
-                  )
-                  .join("")
-              : `<div class="muted">No fast (≤75m) comment vote-bombs detected on ${d.day}.</div>`
-          }
-        `;
-      } else if (state.dayTab === "removals") {
-        const usersHtml = bannedToday.length
-          ? `<div class="kpi-label" style="margin-bottom:6px;color:var(--rose)">Users Banned / Auto-Muzzled on ${esc(d.day)} (${bannedToday.length})</div>
-             <div class="table-wrap" style="margin-bottom:14px"><table class="data">
-               <thead><tr><th>User</th><th>Outcome</th><th class="num">Posts</th><th class="num">Comments</th><th class="num">Removed</th><th class="num">Nuked</th><th>Age</th></tr></thead>
-               <tbody>
-                 ${bannedToday
-                   .map(
-                     (u) => `<tr>
-                       <td>${authorHtml(u.author, u.tier)}</td>
-                       <td><span class="pill state-${esc(u.end_state)}">${esc(u.end_state)}</span></td>
-                       <td class="num">${fmtInt(u.posts)}</td>
-                       <td class="num">${fmtInt(u.comments)}</td>
-                       <td class="num" style="color:var(--rose)">${fmtInt(u.removed)}</td>
-                       <td class="num">${fmtInt(u.nuked)}</td>
-                       <td class="mono muted">${esc(u.joined || "—")}</td>
-                     </tr>`
-                   )
-                   .join("")}
-               </tbody>
-             </table></div>`
-          : "";
-        const cmtsHtml = d.removals.length
-          ? `<div class="kpi-label" style="margin-bottom:6px">Notable Comment Removals &amp; Nukes (${d.removals.length})</div>` +
-            d.removals
-              .map(
-                (r) => `<div class="evidence-item">
-                  <div class="evidence-meta">
-                    ${authorHtml(r.author, r.tier)}
-                    <span class="sig-pill sig-mod">${esc(r.source)}</span>
-                    ${r.is_sticky_post ? '<span class="sig-pill sig-power">sticky thread</span>' : ""}
-                    <span class="mono muted">score ${r.score}</span>
-                    <span class="post-link muted" data-post-id="${r.post_id}" data-post-uuid="${esc(r.post_uuid || "")}" data-post-month="${d.month}">on: ${esc(r.post_title)}</span>
-                  </div>
-                  ${r.snippet ? `<div class="evidence-text">${esc(r.snippet)}</div>` : `<div class="mono muted" style="font-size:11px">[comment body scrubbed by site upon removal]</div>`}
-                </div>`
-              )
-              .join("")
-          : `<div class="muted">No moderator/nuke removals recorded on ${d.day}.</div>`;
-        tb.innerHTML = usersHtml + cmtsHtml;
-      } else {
-        tb.innerHTML = d.flagged_authors.length
-          ? `<div class="table-wrap"><table class="data">
-              <thead><tr><th>Author</th><th class="num">Day Cmts</th><th class="num">Bot</th><th class="num">Rem</th><th class="num">Vote</th><th class="num">Rem %</th></tr></thead>
-              <tbody>${d.flagged_authors
-                .map(
-                  (a) => `<tr>
-                    <td>${authorHtml(a.author, a.tier)}</td>
-                    <td class="num">${fmtInt(a.day_cmts)}</td>
-                    <td class="num">${a.bot_score >= 30 ? `<span class="sig-pill sig-bot">${a.bot_score}</span>` : a.bot_score}</td>
-                    <td class="num">${(a.rem_score || 0) >= 40 ? `<span class="sig-pill sig-mod">${a.rem_score}</span>` : a.rem_score || 0}</td>
-                    <td class="num">${a.vote_score >= 25 ? `<span class="sig-pill sig-vote">${a.vote_score}</span>` : a.vote_score}</td>
-                    <td class="num">${a.rem_rate}%</td>
-                  </tr>`
-                )
-                .join("")}</tbody>
-            </table></div>`
-          : `<div class="muted">No notable flagged authors active on ${d.day}.</div>`;
-      }
+    const renderPostTable = (list) => {
+      tb.innerHTML = `<div class="table-wrap"><table class="data">
+        <thead><tr><th>Post</th><th>User</th><th class="num">Date</th><th class="num">Peak Score</th><th class="num">Comments</th><th class="num">TTL</th><th class="num">Lift</th></tr></thead>
+        <tbody id="tsTbody"></tbody>
+      </table></div><div id="tsSentinel" class="scroll-sentinel">Loading more…</div>`;
+      mountInfiniteList({
+        targetEl: tb.querySelector("#tsTbody"),
+        sentinelEl: tb.querySelector("#tsSentinel"),
+        statusEl,
+        items: list,
+        pageSize: 40,
+        emptyHtml: `<tr><td colspan="7" class="muted" style="text-align:center;padding:16px">No posts matched this timespan.</td></tr>`,
+        renderItem: (p) => `<tr class="clickable" data-post-id="${p.id}" data-post-uuid="${esc(p.uuid || "")}" data-post-month="${p.month}">
+          <td><span class="post-link">${esc(p.title)}</span> ${p.is_stickied ? '<span class="sig-pill sig-power">sticky</span>' : ""}<div class="mono muted" style="font-size:10.5px">${esc(p.domain || "self")}${p.x_handle ? ` · @${esc(p.x_handle)}` : ""}</div></td>
+          <td>${authorHtml(p.author, p.tier)}</td>
+          <td class="num muted">${p.day}</td>
+          <td class="num">${fmtInt(p.peak_score)}</td>
+          <td class="num">${fmtInt(p.peak_comments)}</td>
+          <td class="num muted">${fmtDurMin(p.ttl_min)}</td>
+          <td class="num">${p.lift != null ? `<span class="sig-pill ${p.lift >= 2 ? "sig-power" : ""}">${p.lift}x</span>` : "—"}</td>
+        </tr>`,
+      });
     };
 
-    wrap.querySelectorAll("#dayTabBar .seg-btn").forEach((b) => {
+    if (state.tab === "top_posts") {
+      renderPostTable(topPosts);
+    } else if (state.tab === "most_discussed") {
+      renderPostTable(mostDiscussed);
+    } else if (state.tab === "stickies") {
+      renderPostTable(allStickies);
+    } else if (state.tab === "top_comments") {
+      tb.innerHTML = `<div id="tsList"></div><div id="tsSentinel" class="scroll-sentinel">Loading more…</div>`;
+      mountInfiniteList({
+        targetEl: tb.querySelector("#tsList"),
+        sentinelEl: tb.querySelector("#tsSentinel"),
+        statusEl,
+        items: allTopCmts,
+        pageSize: 35,
+        emptyHtml: '<div class="muted">No top comments in this timespan.</div>',
+        renderItem: (c) => `<div class="evidence-item">
+          <div class="evidence-meta">
+            <span class="sig-pill sig-ok">+${fmtInt(c.score)} pts</span>
+            ${authorHtml(c.author, c.tier)}
+            ${c.is_sticky_post ? '<span class="sig-pill sig-power">sticky thread</span>' : ""}
+            <span class="mono muted">${c.day}</span>
+            <span class="post-link muted" data-post-id="${c.post_id}" data-post-uuid="${esc(c.post_uuid || "")}" data-post-month="${c.month}">on: ${esc(c.post_title || "#" + c.post_id)}</span>
+          </div>
+          <div class="evidence-text">${esc(c.text)}</div>
+        </div>`,
+      });
+    } else if (state.tab === "anomalies") {
+      statusEl.textContent = `${spanSilent.length} silent · ${spanFlat.length} flat jumps · ${spanSpikes.length} vote-bombs`;
+      tb.innerHTML = `
+        <div class="kpi-label" style="margin-bottom:6px">Silent Boosts &amp; Flat-Discussion Jumps (${spanSilent.length + spanFlat.length})</div>
+        ${
+          spanSilent.length + spanFlat.length
+            ? `<div class="table-wrap" style="margin-bottom:14px"><table class="data">
+                <thead><tr><th>Post</th><th>User</th><th class="num">Date</th><th class="num">Peak Score</th><th class="num">Cmts</th><th class="num">Flat Jump</th></tr></thead>
+                <tbody>${[...spanSilent, ...spanFlat].slice(0, 60).map((p) => `<tr class="clickable" data-post-id="${p.id}" data-post-uuid="${esc(p.uuid || "")}" data-post-month="${p.month}">
+                  <td><span class="post-link">${esc(p.title)}</span></td>
+                  <td>${authorHtml(p.author, p.tier)}</td>
+                  <td class="num muted">${p.day}</td>
+                  <td class="num"><span class="sig-pill sig-vote">${fmtInt(p.peak_score)}</span></td>
+                  <td class="num">${fmtInt(p.peak_comments)}</td>
+                  <td class="num">${p.flat_jump_score ? `+${p.flat_jump_score} (${p.flat_jump_dt_min}m)` : "silent boost"}</td>
+                </tr>`).join("")}</tbody>
+              </table></div>`
+            : `<div class="muted" style="margin-bottom:12px">No post-level vote outliers in this timespan.</div>`
+        }
+        <div class="kpi-label" style="margin-bottom:6px">Fast Comment Vote-Bombs (${spanSpikes.length})</div>
+        ${spanSpikes.slice(0, 30).map((sp) => `<div class="evidence-item">
+          <div class="evidence-meta">
+            ${authorHtml(sp.author, sp.tier)}
+            <span class="sig-pill sig-vote">+${sp.delta_score} pts in ${sp.dt_min}m (${sp.vel_hr}/hr)</span>
+            <span class="mono muted">${sp.day}</span>
+            <span class="post-link muted" data-post-id="${sp.post_id}" data-post-uuid="${esc(sp.post_uuid || "")}" data-post-month="${sp.month}">on: ${esc(sp.post_title)}</span>
+          </div>
+          ${sp.snippet ? `<div class="evidence-text">${esc(sp.snippet)}</div>` : ""}
+        </div>`).join("") || '<div class="muted">No fast comment vote-bombs in this timespan.</div>'}
+      `;
+    } else {
+      statusEl.textContent = `${allBannedUsers.length} users banned/muzzled · ${allRemovals.length} notable comment removals`;
+      const usersHtml = allBannedUsers.length
+        ? `<div class="kpi-label" style="margin-bottom:6px;color:var(--rose)">Users Banned / Auto-Muzzled (${allBannedUsers.length})</div>
+           <div class="table-wrap" style="margin-bottom:14px"><table class="data">
+             <thead><tr><th>User</th><th>Outcome</th><th class="num">Date</th><th class="num">Posts</th><th class="num">Comments</th><th class="num">Removed</th><th class="num">Nuked</th></tr></thead>
+             <tbody>
+               ${allBannedUsers
+                 .slice(0, 80)
+                 .map(
+                   (u) => `<tr>
+                     <td>${authorHtml(u.author, u.tier)}</td>
+                     <td><span class="pill state-${esc(u.end_state)}">${esc(u.end_state)}</span></td>
+                     <td class="num muted">${u.day}</td>
+                     <td class="num">${fmtInt(u.posts)}</td>
+                     <td class="num">${fmtInt(u.comments)}</td>
+                     <td class="num" style="color:var(--rose)">${fmtInt(u.removed)}</td>
+                     <td class="num">${fmtInt(u.nuked)}</td>
+                   </tr>`
+                 )
+                 .join("")}
+             </tbody>
+           </table></div>`
+        : "";
+      tb.innerHTML = usersHtml + `<div class="kpi-label" style="margin-bottom:6px">Notable Comment Removals &amp; Nukes (${allRemovals.length})</div><div id="tsRemList"></div><div id="tsRemSent" class="scroll-sentinel">Loading more…</div>`;
+      mountInfiniteList({
+        targetEl: tb.querySelector("#tsRemList"),
+        sentinelEl: tb.querySelector("#tsRemSent"),
+        items: allRemovals,
+        pageSize: 35,
+        emptyHtml: '<div class="muted">No notable comment removals logged in this timespan.</div>',
+        renderItem: (r) => `<div class="evidence-item">
+          <div class="evidence-meta">
+            ${authorHtml(r.author, r.tier)}
+            <span class="sig-pill sig-mod">${esc(r.source)}</span>
+            <span class="mono muted">${r.day} · score ${r.score}</span>
+            <span class="post-link muted" data-post-id="${r.post_id}" data-post-uuid="${esc(r.post_uuid || "")}" data-post-month="${r.month}">on: ${esc(r.post_title)}</span>
+          </div>
+          ${r.snippet ? `<div class="evidence-text">${esc(r.snippet)}</div>` : `<div class="mono muted" style="font-size:11px">[comment body scrubbed by site upon removal]</div>`}
+        </div>`,
+      });
+    }
+
+    wrap.querySelectorAll("#tsTabBar .seg-btn").forEach((b) => {
       b.addEventListener("click", () => {
-        state.dayTab = b.dataset.tab;
-        wrap.querySelectorAll("#dayTabBar .seg-btn").forEach((x) => x.classList.toggle("active", x === b));
+        state.tab = b.dataset.tab;
         nav?.syncSubtabs?.();
-        renderTab();
+        renderContent();
       });
     });
-
-    renderTab();
   }
 
   return { render, selectDay, getSubtabs, getActiveSubtab, setSubtab };

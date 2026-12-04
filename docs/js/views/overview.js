@@ -29,7 +29,7 @@ export function createOverviewView(ctx, nav) {
       ? (days.reduce((s, d) => s + d.avg_post_score * d.posts, 0) / Math.max(1, totPosts)).toFixed(1)
       : "—";
 
-    const tc = ctx.manifest.totals.tier_counts || {};
+    const bc = ctx.manifest.totals.badge_counts || ctx.manifest.totals.tier_counts || {};
     const hl = ctx.manifest.overview_highlights || {};
     const globalHeatmap = ctx.manifest.global_heatmap || [];
 
@@ -48,12 +48,15 @@ export function createOverviewView(ctx, nav) {
         <div class="kpi-tile"><div class="kpi-label">Removals / Nukes</div><div class="kpi-val" style="color:var(--rose)">${fmtInt(totRems)}</div><div class="kpi-note">${fmtInt(totNukes)} nuked</div></div>
         <div class="kpi-tile">
           <div class="kpi-label">Flagged Archetypes</div>
-          <div class="kpi-val" style="font-size:13px;margin-top:5px;display:flex;gap:4px;flex-wrap:wrap">
-            <span class="pill pill-modpet">${tc.modpet || 0} modpet</span>
-            <span class="pill pill-bot">${tc.bot || 0} bot</span>
-            <span class="pill pill-shadow">${tc.shadow || 0} shadow</span>
+          <div class="kpi-val" style="font-size:12px;margin-top:5px;display:flex;gap:4px;flex-wrap:wrap">
+            <span class="pill pill-modpet">${bc.modpet || 0} modpet</span>
+            <span class="pill pill-manip">${bc.manip || 0} manip</span>
+            <span class="pill pill-bot">${bc.bot || 0} bot</span>
+            <span class="pill pill-shill">${bc.shill || 0} shill</span>
+            <span class="pill pill-shadow">${bc.shadow || 0} shadow</span>
+            <span class="pill pill-burner">${bc.burner || 0} burner</span>
           </div>
-          <div class="kpi-note">${tc.shill || 0} shill · ${tc.troll || 0} troll · ${tc.power || 0} power</div>
+          <div class="kpi-note">${bc.troll || 0} troll · ${bc.power || 0} power</div>
         </div>
       </div>
 
@@ -65,8 +68,8 @@ export function createOverviewView(ctx, nav) {
             <div class="card-sub">Includes OLS linear trendline + daily removals/nukes overlay. Amber bars mark Election Week (Nov 2–6). Click any day bar to open its dossier.</div>
           </div>
           <div style="display:flex;gap:6px">
-            <button class="btn btn-sm" id="ovGoVitalityBtn">Vitality &amp; Trends →</button>
-            <button class="btn btn-sm" id="ovGoDailyBtn">Daily Explorer →</button>
+            <button class="btn btn-sm" id="ovGoVitalityBtn">Macro Trends →</button>
+            <button class="btn btn-sm" id="ovGoDailyBtn">Timespan Explorer →</button>
           </div>
         </div>
         <div class="chart-box"><canvas id="ovDailyChart"></canvas></div>

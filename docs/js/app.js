@@ -10,6 +10,8 @@ import {
   loadAuthorIndex,
   loadAuthorPage,
   loadAuthorRole,
+  loadAuthorSorted,
+  loadCliqueExchanges,
   loadCommentsHub,
   loadCore,
   loadDomains,
@@ -32,7 +34,6 @@ import { createModsView } from "./views/mods.js";
 import { createVotesView } from "./views/votes.js";
 import { createDomainsView } from "./views/domains.js";
 import { createAuthorsView } from "./views/authors.js";
-import { createPostsView } from "./views/posts.js";
 import { createCommentsView } from "./views/comments.js";
 
 // Normalize compacted author records (omitted zero/empty fields restored to safe defaults)
@@ -153,7 +154,9 @@ async function boot() {
       },
       authorIndex: null,
       authorPages: new Map(), // pageIdx -> hydrated[]
+      authorSorted: {},       // colKey -> hydrated[] (true global top 150!)
       roleAuthors: {},        // roleKey -> hydrated[]
+      cliqueExchanges: null,
       _loaded: {
         authorIndex: false,
         ops: false,
@@ -161,6 +164,7 @@ async function boot() {
         domains: false,
         posts_hub: false,
         comments_hub: false,
+        clique_exchanges: false,
       },
       async ensureAuthorIndex() {
         if (ctx._loaded.authorIndex) return ctx.authorIndex;
@@ -183,6 +187,20 @@ async function boot() {
         ctx.roleAuthors[roleKey] = list;
         for (const a of list) ctx.authorMap.set(a.author, a);
         return list;
+      },
+      async ensureAuthorSorted(colKey) {
+        if (ctx.authorSorted[colKey]) return ctx.authorSorted[colKey];
+        const raw = await loadAuthorSorted(colKey);
+        const list = (raw || []).map(hydrateAuthor);
+        ctx.authorSorted[colKey] = list;
+        for (const a of list) ctx.authorMap.set(a.author, a);
+        return list;
+      },
+      async ensureCliqueExchanges() {
+        if (ctx._loaded.clique_exchanges) return ctx.cliqueExchanges;
+        ctx.cliqueExchanges = await loadCliqueExchanges();
+        ctx._loaded.clique_exchanges = true;
+        return ctx.cliqueExchanges;
       },
       async getAuthorProfile(name) {
         if (ctx.authorMap.has(name)) return ctx.authorMap.get(name);
@@ -262,7 +280,6 @@ async function boot() {
     document.getElementById("navMetaVotes").textContent = fmtInt(t.vote_outliers_count || 0);
     document.getElementById("navMetaDomains").textContent = fmtInt(t.unique_x_handles);
     document.getElementById("navMetaAuthors").textContent = fmtInt(t.authors_profiled);
-    document.getElementById("navMetaPosts").textContent = fmtInt(t.posts);
     document.getElementById("navMetaComments").textContent = `${(t.comments / 1e6).toFixed(1)}M`;
 
     let currentView = "overview";
@@ -391,7 +408,7 @@ async function boot() {
       else if (name === "mods" || name === "votes") await ctx.ensureOps();
       else if (name === "narratives") await ctx.ensureNarratives();
       else if (name === "domains") await ctx.ensureDomains();
-      else if (name === "posts") await ctx.ensurePostsHub();
+      else if (name === "daily") await Promise.all([ctx.ensurePostsHub(), ctx.ensureOps()]);
       else if (name === "comments") await Promise.all([ctx.ensureAuthorPage(0), ctx.ensureOps()]);
     }
 
@@ -404,6 +421,8 @@ async function boot() {
       document.querySelectorAll(".side-btn").forEach((b) => {
         b.classList.toggle("active", b.dataset.view === name);
       });
+      // Timespan Explorer has its own dedicated span selector; hide global bar there to avoid confusion
+      if (spanBarEl) spanBarEl.classList.toggle("hidden", name === "daily");
 
       const needsFetch =
         (name === "authors" && (!ctx._loaded.authorIndex || !ctx.authorPages.has(0) || !ctx._loaded.ops)) ||
@@ -412,7 +431,7 @@ async function boot() {
         ((name === "mods" || name === "votes") && !ctx._loaded.ops) ||
         (name === "narratives" && !ctx._loaded.narratives) ||
         (name === "domains" && !ctx._loaded.domains) ||
-        (name === "posts" && !ctx._loaded.posts_hub) ||
+        (name === "daily" && (!ctx._loaded.posts_hub || !ctx._loaded.ops)) ||
         (name === "comments" && (!ctx.authorPages.has(0) || !ctx._loaded.ops));
 
       if (needsFetch) {
@@ -453,7 +472,6 @@ async function boot() {
     views.votes = createVotesView(ctx, nav);
     views.domains = createDomainsView(ctx, nav);
     views.authors = createAuthorsView(ctx, nav);
-    views.posts = createPostsView(ctx, nav);
     views.comments = createCommentsView(ctx, nav);
 
     document.querySelectorAll(".side-btn").forEach((b) => {

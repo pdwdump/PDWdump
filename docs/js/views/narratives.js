@@ -4,16 +4,12 @@ import { authorHtml, esc, fmtInt } from "../api.js";
 import { renderChart } from "../charts.js";
 
 const CAT_COLORS = {
-  "Trump & Admin": "245, 158, 11",          // amber
-  "Right-Wing Factions": "251, 146, 60",    // orange
-  "Opponents": "251, 113, 133",             // rose
-  "Elections": "167, 139, 250",             // violet
-  "Congress & Courts": "56, 189, 248",      // sky
-  "Immigration": "244, 63, 94",             // red-rose
+  "Politics & Factions": "245, 158, 11",    // amber
+  "Opponents & Culture": "251, 113, 133",   // rose
+  "Elections & Institutions": "167, 139, 250", // violet
+  "Immigration": "244, 63, 94",             // crimson
   "Foreign Policy": "34, 211, 238",         // cyan
-  "Economy & Tech": "52, 211, 153",         // emerald
-  "Institutions & Culture": "192, 132, 252",// purple
-  "Mood & Slang": "250, 204, 21",           // yellow
+  "Economy, Tech & Mood": "52, 211, 153",   // emerald
 };
 
 export function createNarrativesView(ctx, nav) {
@@ -46,8 +42,11 @@ export function createNarrativesView(ctx, nav) {
   function buildCategoryAggregate(catTerms, label) {
     const nar = getNar();
     const nW = nar.weeks.length;
+    const nD = (nar.days || []).length;
     const counts = Array(nW).fill(0);
     const rates = Array(nW).fill(0);
+    const day_counts = Array(nD).fill(0);
+    const day_rates = Array(nD).fill(0);
     let total = 0;
     for (const t of catTerms) {
       total += t.total || 0;
@@ -55,26 +54,37 @@ export function createNarrativesView(ctx, nav) {
         counts[i] += t.counts[i] || 0;
         rates[i] = Number((rates[i] + (t.rates[i] || 0)).toFixed(1));
       }
+      for (let i = 0; i < nD; i++) {
+        day_counts[i] += (t.day_counts?.[i]) || 0;
+        day_rates[i] = Number((day_rates[i] + ((t.day_rates?.[i]) || 0)).toFixed(1));
+      }
     }
     let peakIdx = 0;
-    for (let i = 1; i < nW; i++) if (rates[i] > rates[peakIdx]) peakIdx = i;
+    for (let i = 1; i < nD; i++) if (day_rates[i] > day_rates[peakIdx]) peakIdx = i;
     return {
       term: label,
-      category: state.category === "All" ? "Trump & Admin" : state.category,
+      category: state.category === "All" ? "Politics & Factions" : state.category,
       isAggregate: true,
       termCount: catTerms.length,
       total,
       counts,
       rates,
-      peak_week: nar.weeks[peakIdx] || "",
-      peak_rate: rates[peakIdx] || 0,
+      day_counts,
+      day_rates,
+      peak_week: (nar.days || [])[peakIdx] || "",
+      peak_day: (nar.days || [])[peakIdx] || "",
+      peak_rate: day_rates[peakIdx] || 0,
     };
   }
 
   function renderTermChart(termObj) {
     if (!termObj) return;
     const nar = getNar();
-    const labels = nar.week_starts.map((d) => d.slice(5));
+    const allDays = nar.days || [];
+    const activeIdx = allDays.map((d, i) => (ctx.inSpan(d) ? i : -1)).filter((i) => i >= 0);
+    const labels = activeIdx.map((i) => allDays[i].slice(5));
+    const dRates = activeIdx.map((i) => (termObj.day_rates || [])[i] || 0);
+    const dCounts = activeIdx.map((i) => (termObj.day_counts || [])[i] || 0);
     const rgb = CAT_COLORS[termObj.category] || "245, 158, 11";
     renderChart("narTermChart", {
       type: "bar",
@@ -82,21 +92,21 @@ export function createNarrativesView(ctx, nav) {
         labels,
         datasets: [
           {
-            label: "Mentions / 10k items",
-            data: termObj.rates,
-            backgroundColor: `rgba(${rgb}, 0.55)`,
+            label: "Daily Mentions / 10k items",
+            data: dRates,
+            backgroundColor: `rgba(${rgb}, 0.45)`,
             borderColor: `rgb(${rgb})`,
             borderWidth: 1,
-            borderRadius: 3,
             yAxisID: "y",
           },
           {
             type: "line",
-            label: "Raw Mentions",
-            data: termObj.counts,
+            label: "Daily Raw Mentions",
+            data: dCounts,
             borderColor: "#e2e8f0",
-            tension: 0.25,
-            pointRadius: 2.5,
+            tension: 0.2,
+            pointRadius: labels.length > 60 ? 0 : 2,
+            borderWidth: 1.6,
             yAxisID: "y1",
           },
         ],
@@ -116,8 +126,8 @@ export function createNarrativesView(ctx, nav) {
         },
         scales: {
           x: {
-            grid: { color: "rgba(35, 45, 63, 0.55)" },
-            ticks: { color: "#79879e", font: { family: "'IBM Plex Mono', monospace", size: 10 } },
+            grid: { color: "rgba(35, 45, 63, 0.45)" },
+            ticks: { maxTicksLimit: 18, color: "#79879e", font: { family: "'IBM Plex Mono', monospace", size: 10 } },
           },
           y: {
             grid: { color: "rgba(35, 45, 63, 0.55)" },
