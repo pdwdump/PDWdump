@@ -39,7 +39,8 @@ export function createBotsView(ctx, nav) {
 
   function render(el) {
     container = el;
-    const pool = ctx.roleAuthors.bots_shills || [];
+    const pool = ctx.authorTable || [];
+    const reasons = ctx.reasonsMap || {};
     const inRange = (a) => ctx.isFullSpan() || (a.last_day >= ctx.span.from && a.first_day <= ctx.span.to);
 
     const rawSets = {
@@ -143,7 +144,7 @@ export function createBotsView(ctx, nav) {
             <td class="num">${fmtInt(a.posts)}</td>
             <td class="num">${fmtInt(a.comments)}</td>
             <td class="num">${a.dup_pct ? a.dup_pct + "%" : "—"}</td>
-            <td class="muted" style="font-size:11.5px">${esc((a.bot_reasons || []).join(" · "))}</td>
+            <td class="muted" style="font-size:11.5px">${esc(reasons[a.author]?.[0] || "")}</td>
           </tr>`,
         });
       } else if (state.mode === "repeaters") {
@@ -167,7 +168,7 @@ export function createBotsView(ctx, nav) {
             <td>${weekStripHtml(a.weekly, ctx.manifest.weeks)}</td>
             <td>${clockStripHtml(a.hours_24)}</td>
             <td>${tzPill(a.tz)}</td>
-            <td class="muted" style="font-size:11.5px">${esc((a.bot_reasons || []).join(" · ") || "High comment prefix repetition")}</td>
+            <td class="muted" style="font-size:11.5px">${esc(reasons[a.author]?.[0] || "High comment prefix repetition")}</td>
           </tr>`,
         });
       } else if (state.mode === "snipers") {
@@ -219,7 +220,7 @@ export function createBotsView(ctx, nav) {
             <td class="num">${fmtInt(a.posts)}</td>
             <td class="num">${fmtInt(a.comments)}</td>
             <td class="num">${fmtInt(a.stickies)}</td>
-            <td class="muted" style="font-size:11.5px">${esc((a.shill_reasons || []).join(" · "))}</td>
+            <td class="muted" style="font-size:11.5px">${esc(reasons[a.author]?.[1] || "")}</td>
           </tr>`,
         });
       }

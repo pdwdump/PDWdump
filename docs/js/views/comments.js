@@ -201,13 +201,13 @@ export function createCommentsView(ctx, nav) {
           </tr>`,
         });
       } else if (state.tab === "removals") {
-        if (!ctx.roleAuthors.trolls) {
+        if (!ctx._loaded.authorTable) {
           b.innerHTML = `<div class="muted mono" style="padding:16px">Loading removal profiles…</div>`;
-          await ctx.ensureAuthorRole("trolls");
+          await ctx.ensureAuthorTable();
           if (state.tab !== "removals") return;
         }
         const maxRemSrc = Math.max(1, ...Object.values(r.removal_sources || {}));
-        const baseTargets = (ctx.roleAuthors.trolls || [])
+        const baseTargets = (ctx.authorTable || [])
           .filter((a) => a.removed >= 15 && (!q || a.author.toLowerCase().includes(q)) && (ctx.isFullSpan() || (a.last_day >= ctx.span.from && a.first_day <= ctx.span.to)));
 
         const stCounts = {

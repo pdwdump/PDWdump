@@ -2,13 +2,12 @@
 
 import {
   addSessionBytes,
-  decodeSpark,
   endStateBadge,
   esc,
   fmtBytes,
   fmtInt,
   loadAuthorByName,
-  loadAuthorRole,
+  loadAuthorReasons,
   loadAuthorTable,
   loadCommentsHub,
   loadCore,
@@ -32,37 +31,6 @@ import { createVotesView } from "./views/votes.js";
 import { createDomainsView } from "./views/domains.js";
 import { createAuthorsView } from "./views/authors.js";
 import { createCommentsView } from "./views/comments.js";
-
-function unpackTableRow(r) {
-  return {
-    author: r[0],
-    tier: r[1] || "regular",
-    tags: r[2] ? r[2].split(",") : [],
-    end_state: r[3] || "active",
-    gone_days: r[4] || 0,
-    first_day: r[5] || "",
-    last_day: r[6] || "",
-    posts: r[7] || 0,
-    stickies: r[8] || 0,
-    comments: r[9] || 0,
-    cmts_per_day: r[10] || 0,
-    karma: r[11] || 0,
-    avg_cmt_score: r[12] || 0,
-    threads: r[13] || 0,
-    rem_rate: r[14] || 0,
-    bot_score: r[15] || 0,
-    rem_score: r[16] || 0,
-    shill_score: r[17] || 0,
-    vote_score: r[18] || 0,
-    burner_score: r[19] || 0,
-    burner_rank: r[20] || 0,
-    joined: r[21] || null,
-    tz: r[22] || "",
-    hours_24: decodeSpark(r[23]),
-    weekly: decodeSpark(r[24]),
-    shill_target: r[25] || "",
-  };
-}
 
 // Normalize compacted author records (omitted zero/empty fields restored to safe defaults)
 function hydrateAuthor(a) {
@@ -180,10 +148,11 @@ async function boot() {
         const endDay = d.toISOString().slice(0, 10);
         return endDay >= ctx.span.from && startDay <= ctx.span.to;
       },
-      authorTable: [],        // All 6,396 users unpacked from compact table.json (~210 KB gz)
-      roleAuthors: {},        // roleKey -> hydrated[] (rich reasons for Bots/Burners/Removals)
+      authorTable: [],        // All profiled users decoded from binary table.bin (~150 KB gz)
+      reasonsMap: {},         // author -> [botReason, shillReason, lifecycleReason] (lazy)
       _loaded: {
         authorTable: false,
+        reasons: false,
         ops: false,
         narratives: false,
         domains: false,
@@ -192,18 +161,15 @@ async function boot() {
       },
       async ensureAuthorTable() {
         if (ctx._loaded.authorTable) return ctx.authorTable;
-        const data = await loadAuthorTable();
-        ctx.authorTable = (data.rows || []).map(unpackTableRow);
+        ctx.authorTable = await loadAuthorTable();
         ctx._loaded.authorTable = true;
         return ctx.authorTable;
       },
-      async ensureAuthorRole(roleKey) {
-        if (ctx.roleAuthors[roleKey]) return ctx.roleAuthors[roleKey];
-        const raw = await loadAuthorRole(roleKey);
-        const list = (raw || []).map(hydrateAuthor);
-        ctx.roleAuthors[roleKey] = list;
-        for (const a of list) ctx.authorMap.set(a.author, a);
-        return list;
+      async ensureReasons() {
+        if (ctx._loaded.reasons) return ctx.reasonsMap;
+        ctx.reasonsMap = (await loadAuthorReasons()) || {};
+        ctx._loaded.reasons = true;
+        return ctx.reasonsMap;
       },
       async getAuthorProfile(name) {
         if (ctx.authorMap.has(name)) return ctx.authorMap.get(name);
@@ -405,8 +371,8 @@ async function boot() {
     // Lazy-load ONLY the tiny shards required by the target view
     async function ensureViewDeps(name) {
       if (name === "authors") await Promise.all([ctx.ensureAuthorTable(), ctx.ensureOps()]);
-      else if (name === "bots") await ctx.ensureAuthorRole("bots_shills");
-      else if (name === "burners") await ctx.ensureAuthorRole("burners");
+      else if (name === "bots") await Promise.all([ctx.ensureAuthorTable(), ctx.ensureReasons()]);
+      else if (name === "burners") await Promise.all([ctx.ensureAuthorTable(), ctx.ensureReasons()]);
       else if (name === "votes") await ctx.ensureOps();
       else if (name === "narratives") await ctx.ensureNarratives();
       else if (name === "domains") await ctx.ensureDomains();
@@ -428,8 +394,8 @@ async function boot() {
 
       const needsFetch =
         (name === "authors" && (!ctx._loaded.authorTable || !ctx._loaded.ops)) ||
-        (name === "bots" && !ctx.roleAuthors.bots_shills) ||
-        (name === "burners" && !ctx.roleAuthors.burners) ||
+        (name === "bots" && (!ctx._loaded.authorTable || !ctx._loaded.reasons)) ||
+        (name === "burners" && (!ctx._loaded.authorTable || !ctx._loaded.reasons)) ||
         (name === "votes" && !ctx._loaded.ops) ||
         (name === "narratives" && !ctx._loaded.narratives) ||
         (name === "domains" && !ctx._loaded.domains) ||
@@ -512,7 +478,7 @@ async function boot() {
       }
     });
 
-    // Quick user search ('/' shortcut) — uses compact table.json (~210 KB gz for all 6,396 users)
+    // Quick user search ('/' shortcut) — uses binary table.bin (~150 KB gz for all profiled users)
     const qsInput = document.getElementById("quickSearch");
     const qsRes = document.getElementById("quickSearchResults");
 

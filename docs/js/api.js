@@ -2,7 +2,10 @@
 
 const jsonCache = new Map();
 const sqlDbCache = new Map();
+const sqlRangeCache = new Map();
 let sqlJsPromise = null;
+let httpVfsModPromise = null;
+let authorTablePromise = null;
 
 // Session bandwidth tracker (wire bytes via PerformanceResourceTiming / Content-Length fallback)
 let sessionBytes = 0;
@@ -81,22 +84,183 @@ export function authorHashBucket(name) {
   return (h & 0x3f).toString(16).padStart(2, "0");
 }
 
-export function loadAuthorTable() {
-  return fetchJSON("data/authors/table.json");
-}
+const TAG_BITS = [
+  [1, "modpet"],
+  [2, "manip"],
+  [4, "bot"],
+  [8, "shill"],
+  [16, "troll"],
+  [32, "shadow"],
+  [64, "burner"],
+];
+const END_STATES = ["active", "banned", "muzzled", "silent"];
 
-export function loadAuthorRole(roleKey) {
-  return fetchJSON(`data/authors/${roleKey}.json`);
-}
+export function decodeAuthorTableBin(buf) {
+  const bytes = new Uint8Array(buf);
+  const dv = new DataView(buf);
+  if (bytes[0] !== 80 || bytes[1] !== 68 || bytes[2] !== 87 || bytes[3] !== 49) {
+    throw new Error("Invalid table.bin magic (expected PDW1)");
+  }
+  const n = dv.getUint32(4, true);
+  const w = dv.getUint16(8, true);
+  const metaLen = dv.getUint32(10, true);
+  let off = 14;
 
-export function decodeSpark(str) {
-  if (!str) return [];
-  const out = new Array(str.length);
-  for (let i = 0; i < str.length; i++) {
-    const c = str.charCodeAt(i);
-    out[i] = c >= 97 ? c - 87 : c >= 48 ? c - 48 : 0;
+  const meta = JSON.parse(new TextDecoder("utf-8").decode(bytes.subarray(off, off + metaLen)));
+  off += metaLen;
+
+  const readU8 = () => {
+    const out = new Uint8Array(n);
+    out.set(bytes.subarray(off, off + n));
+    off += n;
+    return out;
+  };
+  const readU16 = () => {
+    const out = new Uint16Array(n);
+    for (let i = 0; i < n; i++) { out[i] = dv.getUint16(off, true); off += 2; }
+    return out;
+  };
+  const readI16 = () => {
+    const out = new Int16Array(n);
+    for (let i = 0; i < n; i++) { out[i] = dv.getInt16(off, true); off += 2; }
+    return out;
+  };
+  const readU32 = () => {
+    const out = new Uint32Array(n);
+    for (let i = 0; i < n; i++) { out[i] = dv.getUint32(off, true); off += 4; }
+    return out;
+  };
+  const readI32 = () => {
+    const out = new Int32Array(n);
+    for (let i = 0; i < n; i++) { out[i] = dv.getInt32(off, true); off += 4; }
+    return out;
+  };
+
+  const tierIdx = readU8();
+  const tagMask = readU16();
+  const endCode = readU8();
+  const goneDays = readU16();
+  const firstDayIdx = readU16();
+  const lastDayIdx = readU16();
+  const posts = readU32();
+  const stickies = readU16();
+  const comments = readU32();
+  const cmtsPerDayX10 = readU16();
+  const actPerDayX10 = readU16();
+  const activeDays = readU16();
+  const karma = readI32();
+  const avgCmtScoreX10 = readI16();
+  const threads = readU16();
+  const removed = readU16();
+  const nuked = readU16();
+  const filterRem = readU16();
+  const remRateX10 = readU16();
+  const entropyX1000 = readU16();
+  const sleepGap = readU8();
+  const dupPctX10 = readU16();
+  const stickySnipes = readU16();
+  const fastCmts = readU16();
+  const fastRateX10 = readU16();
+  const botScore = readU8();
+  const remScore = readU8();
+  const shillScore = readU8();
+  const voteScore = readU8();
+  const burnerScore = readU8();
+  const burnerRankX10 = readU16();
+  const joinedIdx = readU16();
+  const tzIdx = readU8();
+  const shillTargetIdx = readU16();
+
+  const hoursOff = off;
+  off += n * 12;
+  const weekBytesPerUser = (w + 1) >> 1;
+  const weeksOff = off;
+
+  const { days, tiers, tzs, joineds, shill_targets: shillTargets, authors } = meta;
+  const out = new Array(n);
+
+  for (let i = 0; i < n; i++) {
+    const mask = tagMask[i];
+    const tags = [];
+    if (mask) {
+      for (let b = 0; b < TAG_BITS.length; b++) {
+        if (mask & TAG_BITS[b][0]) tags.push(TAG_BITS[b][1]);
+      }
+    }
+
+    const h24 = new Array(24);
+    const hb = hoursOff + i * 12;
+    for (let j = 0; j < 12; j++) {
+      const byte = bytes[hb + j];
+      h24[j * 2] = byte >> 4;
+      h24[j * 2 + 1] = byte & 0x0f;
+    }
+
+    const wk = new Array(w);
+    const wb = weeksOff + i * weekBytesPerUser;
+    for (let j = 0; j < w; j += 2) {
+      const byte = bytes[wb + (j >> 1)];
+      wk[j] = byte >> 4;
+      if (j + 1 < w) wk[j + 1] = byte & 0x0f;
+    }
+
+    out[i] = {
+      author: authors[i],
+      tier: tiers[tierIdx[i]] || "regular",
+      tags,
+      end_state: END_STATES[endCode[i]] || "active",
+      gone_days: goneDays[i],
+      first_day: days[firstDayIdx[i]] || "",
+      last_day: days[lastDayIdx[i]] || "",
+      posts: posts[i],
+      stickies: stickies[i],
+      comments: comments[i],
+      cmts_per_day: cmtsPerDayX10[i] / 10,
+      actions_per_day: actPerDayX10[i] / 10,
+      active_days: activeDays[i],
+      karma: karma[i],
+      avg_cmt_score: avgCmtScoreX10[i] / 10,
+      threads: threads[i],
+      removed: removed[i],
+      nuked: nuked[i],
+      filter_rem: filterRem[i],
+      rem_rate: remRateX10[i] / 10,
+      entropy: entropyX1000[i] / 1000,
+      sleep_gap: sleepGap[i],
+      dup_pct: dupPctX10[i] / 10,
+      sticky_snipes: stickySnipes[i],
+      fast_cmts: fastCmts[i],
+      fast_rate: fastRateX10[i] / 10,
+      bot_score: botScore[i],
+      rem_score: remScore[i],
+      shill_score: shillScore[i],
+      vote_score: voteScore[i],
+      burner_score: burnerScore[i],
+      burner_rank: burnerRankX10[i] / 10,
+      joined: joineds[joinedIdx[i]] || null,
+      tz: tzs[tzIdx[i]] || "",
+      shill_target: shillTargets[shillTargetIdx[i]] || "",
+      hours_24: h24,
+      weekly: wk,
+    };
   }
   return out;
+}
+
+export function loadAuthorTable() {
+  if (authorTablePromise) return authorTablePromise;
+  const path = "data/authors/table.bin";
+  authorTablePromise = fetch(path).then(async (res) => {
+    if (!res.ok) throw new Error(`HTTP ${res.status} loading ${path}`);
+    const buf = await res.arrayBuffer();
+    addSessionBytes(measureTransferBytes(path, res, buf.byteLength));
+    return decodeAuthorTableBin(buf);
+  });
+  return authorTablePromise;
+}
+
+export function loadAuthorReasons() {
+  return fetchJSON("data/authors/reasons.json");
 }
 
 export async function loadAuthorByName(name) {
@@ -187,6 +351,76 @@ export async function loadMonthDb(ym, onProgress) {
     return new SQL.Database(buf);
   })();
   sqlDbCache.set(ym, p);
+  return p;
+}
+
+export async function openMonthDbRange(ym, onProgress) {
+  if (sqlRangeCache.has(ym)) return sqlRangeCache.get(ym);
+  const p = (async () => {
+    const relUrl = `data/db/${ym}.sqlite`;
+    let supportsRanges = false;
+    try {
+      const headRes = await fetch(relUrl, { method: "HEAD" });
+      if (headRes.ok) {
+        const ar = (headRes.headers.get("accept-ranges") || "").toLowerCase();
+        supportsRanges = ar.includes("bytes");
+      }
+    } catch {}
+
+    if (supportsRanges) {
+      try {
+        if (!httpVfsModPromise) {
+          httpVfsModPromise = import("../vendor/sql.js-httpvfs/index.mjs");
+        }
+        const mod = await httpVfsModPromise;
+        const createDbWorker = (mod.default || mod).createDbWorker;
+        const dbUrl = new URL(relUrl, window.location.href).href;
+        const workerUrl = new URL("vendor/sql.js-httpvfs/sqlite.worker.js", window.location.href).href;
+        const wasmUrl = new URL("vendor/sql.js-httpvfs/sql-wasm.wasm", window.location.href).href;
+        const worker = await createDbWorker(
+          [{ from: "inline", config: { serverMode: "full", url: dbUrl, requestChunkSize: 4096 } }],
+          workerUrl,
+          wasmUrl
+        );
+        let lastBytes = 0;
+        const syncBytes = async () => {
+          try {
+            const total = Number(await worker.worker.bytesRead) || 0;
+            if (total > lastBytes) {
+              addSessionBytes(total - lastBytes);
+              lastBytes = total;
+            }
+            return total;
+          } catch {
+            return lastBytes;
+          }
+        };
+        return {
+          mode: "range",
+          async query(sql, params = []) {
+            const rows = await worker.db.query(sql, params);
+            await syncBytes();
+            return rows;
+          },
+          getBytesRead: syncBytes,
+        };
+      } catch (err) {
+        console.warn(`HTTP Range SQLite fallback for ${ym}:`, err);
+      }
+    }
+
+    const db = await loadMonthDb(ym, onProgress);
+    return {
+      mode: "full",
+      async query(sql, params = []) {
+        return execSql(db, sql, params).rows;
+      },
+      async getBytesRead() {
+        return 0;
+      },
+    };
+  })();
+  sqlRangeCache.set(ym, p);
   return p;
 }
 

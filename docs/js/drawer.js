@@ -6,13 +6,13 @@ import {
   agePill,
   endStateBadge,
   esc,
-  execSql,
+  fmtBytes,
   fmtDurMin,
   fmtInt,
   fmtMb,
   fmtTs,
   loadAuthorTop,
-  loadMonthDb,
+  openMonthDbRange,
   postExternalUrl,
   privPill,
   tzPill,
@@ -70,7 +70,7 @@ export async function openAuthorDrawer(authorName) {
       <a class="btn btn-sm" href="https://patriots.win/u/${encodeURIComponent(authorName)}" target="_blank" rel="noopener">patriots.win ↗</a>
     `);
     bodyEl().innerHTML = `
-      <p class="muted">This account was below the global profiling threshold (&lt;4 posts and &lt;25 comments). You can inspect their monthly rows via SQLite below.</p>
+      <p class="muted">This account was below the global profiling threshold (&lt;2 posts and &lt;5 comments). You can inspect their monthly rows via HTTP Range SQLite below.</p>
       ${sqliteAuthorLoaderHtml(authorName, months, defaultMonth)}
     `;
     wireSqliteAuthorLoader(authorName);
@@ -305,8 +305,8 @@ function sqliteAuthorLoaderHtml(authorName, months, defaultMonth) {
     <div class="card">
       <div class="card-head">
         <div>
-          <div class="card-title">Monthly Archive &amp; Removals (SQLite Shard)</div>
-          <div class="card-sub">Inspect full monthly posts &amp; removed/high-signal comments via sql.js.</div>
+          <div class="card-title">Monthly Archive &amp; Removals (SQLite Range Query)</div>
+          <div class="card-sub">Queries monthly posts &amp; comments over HTTP Range requests (~50–150 KB instead of full shard).</div>
         </div>
       </div>
       <div style="display:flex;gap:8px;align-items:center;margin-bottom:10px;flex-wrap:wrap">
@@ -327,23 +327,21 @@ function wireSqliteAuthorLoader(authorName) {
     const status = document.getElementById("drawerSqlStatus");
     const out = document.getElementById("drawerAuthorSqlOut");
     btn.disabled = true;
-    status.textContent = `Fetching ${ym}.sqlite…`;
+    status.textContent = `Opening ${ym}.sqlite…`;
     try {
-      const db = await loadMonthDb(ym, (rec, tot) => {
+      const dbh = await openMonthDbRange(ym, (rec, tot) => {
         status.textContent = tot
           ? `Downloading ${ym}.sqlite (${Math.round((100 * rec) / tot)}%)…`
           : `Downloading ${ym}.sqlite (${fmtMb(rec)})…`;
       });
-      status.textContent = `Querying ${ym}…`;
+      status.textContent = `Querying ${ym} (${dbh.mode === "range" ? "HTTP Range" : "full shard"})…`;
 
-      const postsRes = execSql(
-        db,
+      const postsRows = await dbh.query(
         `SELECT id, uuid, title, domain, created_ms, peak_score, peak_comments, is_stickied, is_removed
          FROM posts WHERE author = ? ORDER BY peak_score DESC LIMIT 25`,
         [authorName]
       );
-      const cmtsRes = execSql(
-        db,
+      const cmtsRows = await dbh.query(
         `SELECT c.id, c.post_id, p.uuid AS post_uuid, p.title AS post_title, c.score, c.created_ms,
                 c.is_removed, c.removal_source, c.raw_content
          FROM comments c
@@ -352,16 +350,18 @@ function wireSqliteAuthorLoader(authorName) {
          ORDER BY c.is_removed DESC, c.score DESC LIMIT 30`,
         [authorName]
       );
+      const bytesUsed = await dbh.getBytesRead();
+      const modeTag = dbh.mode === "range" ? ` · Range ${fmtBytes(bytesUsed)}` : "";
 
-      status.textContent = `${postsRes.rows.length} posts · ${cmtsRes.rows.length} notable/removed comments`;
+      status.textContent = `${postsRows.length} posts · ${cmtsRows.length} notable/removed comments${modeTag}`;
       out.innerHTML = `
-        <div class="kpi-label" style="margin:8px 0 6px">Posts in ${ym} (${postsRes.rows.length})</div>
+        <div class="kpi-label" style="margin:8px 0 6px">Posts in ${ym} (${postsRows.length})</div>
         ${
-          postsRes.rows.length
+          postsRows.length
             ? `<div class="table-wrap"><table class="data">
                 <thead><tr><th>Title</th><th class="num">Score</th><th class="num">Cmts</th><th>Flags</th></tr></thead>
                 <tbody>
-                  ${postsRes.rows
+                  ${postsRows
                     .map(
                       (p) => `<tr class="clickable" data-post-id="${p.id}" data-post-uuid="${esc(p.uuid || "")}" data-post-month="${ym}">
                         <td><span class="post-link">${esc(p.title)}</span><div class="mono muted" style="font-size:10.5px">${fmtTs(p.created_ms)} · ${esc(p.domain || "")}</div></td>
@@ -376,10 +376,10 @@ function wireSqliteAuthorLoader(authorName) {
             : `<div class="muted" style="font-size:12px">No posts in ${ym}.</div>`
         }
 
-        <div class="kpi-label" style="margin:14px 0 6px">Removed &amp; High-Signal Comments in ${ym} (${cmtsRes.rows.length})</div>
+        <div class="kpi-label" style="margin:14px 0 6px">Removed &amp; High-Signal Comments in ${ym} (${cmtsRows.length})</div>
         ${
-          cmtsRes.rows.length
-            ? cmtsRes.rows
+          cmtsRows.length
+            ? cmtsRows
                 .map(
                   (c) => `<div class="evidence-item">
                     <div class="evidence-meta">
@@ -474,7 +474,8 @@ export async function openPostDrawer(postInfo) {
   const out = document.getElementById("drawerPostSqlOut");
   const shardNote = document.getElementById("dpShardNote");
   try {
-    const db = await loadMonthDb(ym, (rec, tot) => {
+    shardNote.textContent = "querying…";
+    const dbh = await openMonthDbRange(ym, (rec, tot) => {
       if (mySeq !== drawerSeq) return;
       const msg = tot
         ? `downloading ${Math.round((100 * rec) / tot)}%…`
@@ -483,9 +484,11 @@ export async function openPostDrawer(postInfo) {
       shardNote.textContent = msg;
     });
     if (mySeq !== drawerSeq) return;
+    const bytesBefore = await dbh.getBytesRead();
 
-    const pRes = execSql(db, "SELECT * FROM posts WHERE id = ?", [postInfo.id]);
-    const pRow = pRes.rows[0];
+    const pRows = await dbh.query("SELECT * FROM posts WHERE id = ?", [postInfo.id]);
+    if (mySeq !== drawerSeq) return;
+    const pRow = pRows[0];
     if (pRow) {
       document.getElementById("drawerPostTitle").textContent = pRow.title || `Post #${pRow.id}`;
       const tier = ctxRef.authorMap.get(pRow.author)?.tier || "regular";
@@ -512,14 +515,14 @@ export async function openPostDrawer(postInfo) {
       }
     }
 
-    const sRes = execSql(
-      db,
+    const snapRows = await dbh.query(
       "SELECT observed_ms, score, comments, is_stickied FROM post_snapshots WHERE post_id = ? ORDER BY observed_ms",
       [postInfo.id]
     );
-    if (sRes.rows.length && pRow) {
+    if (mySeq !== drawerSeq) return;
+    if (snapRows.length && pRow) {
       document.getElementById("drawerCurveWrap").innerHTML = '<canvas id="drawerPostCurve"></canvas>';
-      const curve = sRes.rows.map((s) => [
+      const curve = snapRows.map((s) => [
         Math.round((s.observed_ms - pRow.created_ms) / 60000),
         s.score,
         s.comments,
@@ -531,30 +534,31 @@ export async function openPostDrawer(postInfo) {
         '<div class="muted mono" style="padding:36px 0;text-align:center;font-size:12px">No time-series snapshots retained for this post (below score/flag threshold).</div>';
     }
 
-    const spikesRes = execSql(
-      db,
+    const spikesRows = await dbh.query(
       `SELECT comment_id, author, score_before, score_after, delta_score, (t1_ms - t0_ms)/60000.0 AS dt_min
        FROM comment_spikes WHERE post_id = ? ORDER BY delta_score DESC LIMIT 20`,
       [postInfo.id]
     );
-    const cmtsRes = execSql(
-      db,
+    const cmtsRows = await dbh.query(
       `SELECT id, author, score, created_ms, is_removed, removal_source, is_moderator, raw_content
        FROM comments
        WHERE post_id = ?
        ORDER BY is_moderator DESC, is_removed DESC, score DESC LIMIT 45`,
       [postInfo.id]
     );
+    if (mySeq !== drawerSeq) return;
 
-    shardNote.textContent = "loaded";
-    status.textContent = `${sRes.rows.length} snaps · ${spikesRes.rows.length} spikes · ${cmtsRes.rows.length} cmts`;
+    const bytesAfter = await dbh.getBytesRead();
+    const deltaBytes = Math.max(0, bytesAfter - bytesBefore);
+    shardNote.textContent = dbh.mode === "range" ? `HTTP Range (${fmtBytes(deltaBytes || bytesAfter)})` : "loaded (full)";
+    status.textContent = `${snapRows.length} snaps · ${spikesRows.length} spikes · ${cmtsRows.length} cmts`;
     out.innerHTML = `
       ${
-        spikesRes.rows.length
-          ? `<div class="kpi-label" style="margin:6px 0">Fast Comment Vote-Bombs (${spikesRes.rows.length})</div>
+        spikesRows.length
+          ? `<div class="kpi-label" style="margin:6px 0">Fast Comment Vote-Bombs (${spikesRows.length})</div>
              <div class="table-wrap" style="margin-bottom:12px"><table class="data">
                <thead><tr><th>Author</th><th class="num">Before</th><th class="num">After</th><th class="num">Δ Score</th><th class="num">Window</th></tr></thead>
-               <tbody>${spikesRes.rows
+               <tbody>${spikesRows
                  .map(
                    (sp) => `<tr>
                      <td><span class="author-link" data-author="${esc(sp.author)}">${esc(sp.author)}</span></td>
@@ -568,10 +572,10 @@ export async function openPostDrawer(postInfo) {
              </table></div>`
           : ""
       }
-      <div class="kpi-label" style="margin:6px 0">Thread Comments (${cmtsRes.rows.length} shown — mods, removals &amp; top-scored)</div>
+      <div class="kpi-label" style="margin:6px 0">Thread Comments (${cmtsRows.length} shown — mods, removals &amp; top-scored)</div>
       ${
-        cmtsRes.rows.length
-          ? cmtsRes.rows
+        cmtsRows.length
+          ? cmtsRows
               .map((c) => {
                 const tier = ctxRef.authorMap.get(c.author)?.tier || "regular";
                 return `<div class="evidence-item">

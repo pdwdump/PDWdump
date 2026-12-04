@@ -12,6 +12,7 @@ import argparse
 import json
 import shutil
 import sqlite3
+import struct
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -31,17 +32,125 @@ def _month_bounds_ms(ym: str) -> tuple[int, int]:
     return int(start.timestamp() * 1000), int(end.timestamp() * 1000)
 
 
-_B36 = "0123456789abcdefghijklmnopqrstuvwxyz"
+_TAG_BITS = {
+    "modpet": 1,
+    "manip": 2,
+    "bot": 4,
+    "shill": 8,
+    "troll": 16,
+    "shadow": 32,
+    "burner": 64,
+}
+_END_STATE_CODE = {"active": 0, "banned": 1, "muzzled": 2, "silent": 3}
 
 
-def _encode_spark(vals: list[int]) -> str:
-    """Encode an activity bar array into 1 base-36 char per bin (0..35) for ultra-compact table.json."""
-    if not vals:
-        return ""
-    mx = max(vals)
-    if mx <= 0:
-        return "0" * len(vals)
-    return "".join(_B36[min(35, int(round(35.0 * v / mx)))] if v > 0 else "0" for v in vals)
+def _pack_nibbles(vals: list[int], length: int) -> bytes:
+    """Pack a bar array into 4-bit nibbles (0..15 normalized height, 2 bins per byte)."""
+    arr = list(vals[:length]) + [0] * max(0, length - len(vals))
+    mx = max(arr) if arr else 0
+    if mx > 0:
+        norm = [min(15, max(1, int(round(15.0 * v / mx)))) if v > 0 else 0 for v in arr]
+    else:
+        norm = [0] * length
+    out = bytearray((length + 1) // 2)
+    for i in range(0, length, 2):
+        hi = norm[i]
+        lo = norm[i + 1] if (i + 1) < length else 0
+        out[i // 2] = (hi << 4) | lo
+    return bytes(out)
+
+
+def _write_table_bin(path: Path, all_by_vol: list[dict], n_weeks: int) -> int:
+    """Write all profiled users as a compact Struct-of-Arrays binary file (PDW1)."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    n = len(all_by_vol)
+
+    def _build_dict(vals):
+        d = {"": 0}
+        arr = [""]
+        for v in vals:
+            s = v or ""
+            if s not in d:
+                d[s] = len(arr)
+                arr.append(s)
+        return d, arr
+
+    day_map, days_arr = _build_dict([a.get("first_day", "") for a in all_by_vol] + [a.get("last_day", "") for a in all_by_vol])
+    tier_map, tiers_arr = _build_dict([a.get("tier", "regular") for a in all_by_vol])
+    tz_map, tzs_arr = _build_dict([a.get("tz", "") for a in all_by_vol])
+    joined_map, joineds_arr = _build_dict([a.get("joined") or "" for a in all_by_vol])
+    shill_map, shills_arr = _build_dict([a.get("shill_target", "") for a in all_by_vol])
+
+    meta = {
+        "days": days_arr,
+        "tiers": tiers_arr,
+        "tzs": tzs_arr,
+        "joineds": joineds_arr,
+        "shill_targets": shills_arr,
+        "authors": [a["author"] for a in all_by_vol],
+    }
+    meta_bytes = json.dumps(meta, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+
+    def _u8(vals): return struct.pack(f"<{n}B", *(max(0, min(255, int(v))) for v in vals))
+    def _u16(vals): return struct.pack(f"<{n}H", *(max(0, min(65535, int(v))) for v in vals))
+    def _i16(vals): return struct.pack(f"<{n}h", *(max(-32768, min(32767, int(v))) for v in vals))
+    def _u32(vals): return struct.pack(f"<{n}I", *(max(0, min(4294967295, int(v))) for v in vals))
+    def _i32(vals): return struct.pack(f"<{n}i", *(max(-2147483648, min(2147483647, int(v))) for v in vals))
+
+    def _tmask(tags):
+        m = 0
+        for t in tags or ():
+            m |= _TAG_BITS.get(t, 0)
+        return m
+
+    buf = bytearray()
+    buf += b"PDW1"
+    buf += struct.pack("<IHI", n, n_weeks, len(meta_bytes))
+    buf += meta_bytes
+
+    buf += _u8(tier_map[a.get("tier", "regular")] for a in all_by_vol)
+    buf += _u16(_tmask(a.get("tags")) for a in all_by_vol)
+    buf += _u8(_END_STATE_CODE.get(a.get("end_state", "active"), 0) for a in all_by_vol)
+    buf += _u16(a.get("gone_days", 0) for a in all_by_vol)
+    buf += _u16(day_map[a.get("first_day", "")] for a in all_by_vol)
+    buf += _u16(day_map[a.get("last_day", "")] for a in all_by_vol)
+    buf += _u32(a.get("posts", 0) for a in all_by_vol)
+    buf += _u16(a.get("stickies", 0) for a in all_by_vol)
+    buf += _u32(a.get("comments", 0) for a in all_by_vol)
+    buf += _u16(round((a.get("cmts_per_day", 0) or 0) * 10) for a in all_by_vol)
+    buf += _u16(round((a.get("actions_per_day", 0) or 0) * 10) for a in all_by_vol)
+    buf += _u16(a.get("active_days", 1) for a in all_by_vol)
+    buf += _i32(a.get("karma", 0) for a in all_by_vol)
+    buf += _i16(round((a.get("avg_cmt_score", 0) or 0) * 10) for a in all_by_vol)
+    buf += _u16(a.get("threads", 0) for a in all_by_vol)
+    buf += _u16(a.get("removed", 0) for a in all_by_vol)
+    buf += _u16(a.get("nuked", 0) for a in all_by_vol)
+    buf += _u16(a.get("filter_rem", 0) for a in all_by_vol)
+    buf += _u16(round((a.get("rem_rate", 0) or 0) * 10) for a in all_by_vol)
+    buf += _u16(round((a.get("entropy", 0) or 0) * 1000) for a in all_by_vol)
+    buf += _u8(a.get("sleep_gap", 0) for a in all_by_vol)
+    buf += _u16(round((a.get("dup_pct", 0) or 0) * 10) for a in all_by_vol)
+    buf += _u16(a.get("sticky_snipes", 0) for a in all_by_vol)
+    buf += _u16(a.get("fast_cmts", 0) for a in all_by_vol)
+    buf += _u16(round((a.get("fast_rate", 0) or 0) * 10) for a in all_by_vol)
+    buf += _u8(a.get("bot_score", 0) for a in all_by_vol)
+    buf += _u8(a.get("rem_score", 0) for a in all_by_vol)
+    buf += _u8(a.get("shill_score", 0) for a in all_by_vol)
+    buf += _u8(a.get("vote_score", 0) for a in all_by_vol)
+    buf += _u8(a.get("burner_score", 0) for a in all_by_vol)
+    buf += _u16(round((a.get("burner_rank", 0) or 0) * 10) for a in all_by_vol)
+    buf += _u16(joined_map[a.get("joined") or ""] for a in all_by_vol)
+    buf += _u8(tz_map[a.get("tz", "")] for a in all_by_vol)
+    buf += _u16(shill_map[a.get("shill_target", "")] for a in all_by_vol)
+
+    # Nibble-packed 24h clocks (12 bytes/user) & weekly sparklines ((W+1)//2 bytes/user)
+    for a in all_by_vol:
+        buf += _pack_nibbles(a.get("hours_24", []), 24)
+    for a in all_by_vol:
+        buf += _pack_nibbles(a.get("weekly", []), n_weeks)
+
+    path.write_bytes(buf)
+    return len(buf)
 
 
 def _djb2_bucket(name: str) -> str:
@@ -150,75 +259,25 @@ def main() -> None:
         sub_p = authors_dir / old_sub
         if sub_p.exists():
             shutil.rmtree(sub_p)
-    for old_f in ("index.json", "modpet.json", "manip.json", "shadow.json", "power.json"):
+    for old_f in ("index.json", "table.json", "modpet.json", "manip.json", "shadow.json", "power.json", "bots_shills.json", "trolls.json", "burners.json"):
         fp = authors_dir / old_f
         if fp.exists():
             fp.unlink()
 
-    # Modernized ultra-compact User Directory table: ALL 6,396 users in ONE ~210 KB gzipped positional-array file!
-    # Enables instant, 0-stutter, exact sorting & filtering by any combination of taxonomy, status, search & date span.
-    # Columns: [author, tier, tags_csv, end_state, gone_days, first_day, last_day, posts, stickies, comments,
-    #           cmts_per_day, karma, avg_cmt_score, threads, rem_rate, bot_score, rem_score, shill_score,
-    #           vote_score, burner_score, burner_rank, joined, tz, hrs_b36, wk_b36, shill_target]
-    table_rows = [
-        [
-            a["author"],
-            a.get("tier", "regular"),
-            ",".join(a.get("tags", [])),
-            a.get("end_state", "active"),
-            a.get("gone_days", 0),
-            a.get("first_day", ""),
-            a.get("last_day", ""),
-            a.get("posts", 0),
-            a.get("stickies", 0),
-            a.get("comments", 0),
-            a.get("cmts_per_day", 0),
-            a.get("karma", 0),
-            a.get("avg_cmt_score", 0),
-            a.get("threads", 0),
-            a.get("rem_rate", 0),
-            a.get("bot_score", 0),
-            a.get("rem_score", 0),
-            a.get("shill_score", 0),
-            a.get("vote_score", 0),
-            a.get("burner_score", 0),
-            a.get("burner_rank", 0),
-            a.get("joined") or "",
-            a.get("tz", ""),
-            _encode_spark(a.get("hours_24", [])),
-            _encode_spark(a.get("weekly", [])),
-            a.get("shill_target", ""),
-        ]
-        for a in all_by_vol
-    ]
-    json_bytes += _write_json(authors_dir / "table.json", {"rows": table_rows})
+    # Modernized binary columnar table.bin (Struct-of-Arrays + 4-bit nibble sparklines + dictionaries + bitmask)
+    # Powers User Directory, Bots & Shills, Burners, Top Commenters, Removals, Turnover & Quick Search in ONE ~250 KB gz fetch!
+    n_weeks = len(exports["core"].get("weeks", []))
+    json_bytes += _write_table_bin(authors_dir / "table.bin", all_by_vol, n_weeks)
 
-    # Keep only the 3 rich-reasons shards needed by Bots & Shills, Burners, and Comments->Removals
-    role_shards = {
-        "bots_shills": [
-            a for a in all_by_vol
-            if a.get("tier") in ("bot", "shill")
-            or any(t in ("bot", "shill") for t in a.get("tags", []))
-            or a.get("bot_score", 0) >= 35
-            or a.get("shill_score", 0) >= 25
-            or a.get("dup_pct", 0) >= 14
-            or a.get("sticky_snipes", 0) >= 6
-            or (a.get("fast_cmts", 0) >= 15 and a.get("fast_rate", 0) >= 2.5)
-        ],
-        "trolls": [
-            a for a in all_by_vol
-            if a.get("tier") == "troll" or "troll" in a.get("tags", []) or a.get("rem_score", 0) >= 45 or a.get("removed", 0) >= 20
-        ],
-        "burners": [
-            a for a in all_by_vol
-            if a.get("tier") == "burner"
-            or "burner" in a.get("tags", [])
-            or a.get("burner_score", 0) >= 28
-            or (a.get("end_state", "active") != "active" and a.get("posts", 0) + a.get("comments", 0) >= 350)
-        ],
-    }
-    for r_key, r_list in role_shards.items():
-        json_bytes += _write_json(authors_dir / f"{r_key}.json", r_list)
+    # Tiny lazy reasons.json map ONLY for flagged users (replaces duplicate bots_shills/burners/trolls shards!)
+    reasons_map = {}
+    for a in all_by_vol:
+        br = " · ".join(a.get("bot_reasons", []))
+        sr = " · ".join(a.get("shill_reasons", []))
+        lr = " · ".join(a.get("burner_reasons", []) or a.get("shadow_reasons", []))
+        if br or sr or lr:
+            reasons_map[a["author"]] = [br, sr, lr]
+    json_bytes += _write_json(authors_dir / "reasons.json", reasons_map)
 
     # 64 hash buckets for single-user drawer lookups (~95 KB raw / ~12 KB gz each)
     hash_buckets: dict[str, dict[str, dict]] = {}

@@ -30,9 +30,19 @@ export function createBurnersView(ctx, nav) {
   function render(el) {
     container = el;
     const ec = ctx.manifest.totals.end_counts || {};
-    const pool = ctx.roleAuthors.burners || [];
+    const reasons = ctx.reasonsMap || {};
     const inRange = (a) => ctx.isFullSpan() || (a.last_day >= ctx.span.from && a.first_day <= ctx.span.to);
-    const candidates = pool.filter(inRange);
+    const candidates = (ctx.authorTable || []).filter(
+      (a) =>
+        inRange(a) &&
+        (a.end_state !== "active" ||
+          a.burner_score >= 30 ||
+          a.burner_rank >= 15 ||
+          a.tier === "burner" ||
+          a.tier === "shadow" ||
+          (a.tags || []).includes("burner") ||
+          (a.tags || []).includes("shadow"))
+    );
 
     el.innerHTML = `
       <div class="view-header">
@@ -232,7 +242,7 @@ export function createBurnersView(ctx, nav) {
           <td class="num">${a.rem_rate >= 12 ? `<span style="color:var(--rose)">${a.rem_rate}%</span>` : a.rem_rate + "%"}</td>
           <td class="num">${a.nuked ? `<span style="color:var(--rose)">${fmtInt(a.nuked)}</span>` : "0"}</td>
           <td>${agePill(a.joined)}</td>
-          <td class="muted" style="font-size:11.5px">${esc((a.burner_reasons || a.shadow_reasons || []).join(" · "))}</td>
+          <td class="muted" style="font-size:11.5px">${esc(reasons[a.author]?.[2] || "")}</td>
         </tr>`,
       });
     };

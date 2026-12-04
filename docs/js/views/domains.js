@@ -181,12 +181,13 @@ export function createDomainsView(ctx, nav) {
           </tr>`,
         });
       } else {
-        if (!ctx.roleAuthors.bots_shills) {
+        if (!ctx._loaded.authorTable || !ctx._loaded.reasons) {
           tb.innerHTML = `<div class="muted mono" style="padding:16px">Loading user shill profiles…</div>`;
-          await ctx.ensureAuthorRole("bots_shills");
+          await Promise.all([ctx.ensureAuthorTable(), ctx.ensureReasons()]);
           if (state.tab !== "shills") return;
         }
-        const shills = (ctx.roleAuthors.bots_shills || [])
+        const reasons = ctx.reasonsMap || {};
+        const shills = (ctx.authorTable || [])
           .filter(
             (a) =>
               a.shill_score >= 35 &&
@@ -216,7 +217,7 @@ export function createDomainsView(ctx, nav) {
                   <td class="num">${fmtInt(a.posts)}</td>
                   <td class="num">${fmtInt(a.comments)}</td>
                   <td class="num">${fmtInt(a.stickies)}</td>
-                  <td class="muted" style="font-size:11.5px">${esc((a.shill_reasons || []).join(" · "))}</td>
+                  <td class="muted" style="font-size:11.5px">${esc(reasons[a.author]?.[1] || "")}</td>
                 </tr>`
               )
               .join("")}
