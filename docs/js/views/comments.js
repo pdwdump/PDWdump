@@ -1,6 +1,6 @@
 // Comments Hub: DAILY Volume/Removals Chart + Column-Sortable Top Commenters, Status-Filterable Removals, & Illustrative Fast Vote-Bombs (Scatter + Sparklines)
 
-import { authorHtml, clockStripHtml, endStateBadge, esc, fmtInt, mountInfiniteList, sparklineCurveSvg, tzPill, weekStripHtml } from "../api.js";
+import { authorHtml, clockStripHtml, endStateBadge, esc, fmtInt, mountInfiniteList, tzPill, weekStripHtml } from "../api.js";
 import { renderChart } from "../charts.js";
 
 const TABS = [
@@ -381,18 +381,14 @@ export function createCommentsView(ctx, nav) {
             const mult = sp.vel_mult || (sp.vel_hr / 3.5).toFixed(1);
             const tStr = sp.t1_ms ? new Date(sp.t1_ms).toISOString().slice(11, 16) + " UTC" : "";
             return `<div class="evidence-item">
-              <div class="spike-card-row">
-                <div class="spike-card-main">
-                  <div class="evidence-meta">
-                    ${authorHtml(sp.author, sp.tier)}
-                    <span class="sig-pill sig-vote">+${sp.delta_score} pts in ${sp.dt_min}m (${sp.vel_hr}/hr · ${mult}× normal)</span>
-                    <span class="mono muted">${sp.score_before} → <b>${sp.score_after} pts</b> · ${sp.day} ${tStr} · ${fmtInt(sp.thread_comments || 0)}-cmt thread</span>
-                    <span class="post-link muted" data-post-id="${sp.post_id}" data-post-uuid="${esc(sp.post_uuid || "")}" data-post-month="${sp.month}">on: ${esc(sp.post_title)}</span>
-                  </div>
-                  ${sp.snippet ? `<div class="evidence-text">${esc(sp.snippet)}</div>` : ""}
-                </div>
-                ${sparklineCurveSvg(sp.curve, sp.score_before, sp.score_after, sp.dt_min)}
+              <div class="evidence-meta">
+                ${authorHtml(sp.author, sp.tier)}
+                <span class="sig-pill sig-vote">+${sp.delta_score} pts in ${sp.dt_min}m (${sp.vel_hr}/hr · ${mult}× normal)</span>
+                ${sp.is_sticky_post ? '<span class="sig-pill sig-power">sticky (extreme)</span>' : '<span class="sig-pill sig-mod">non-sticky</span>'}
+                <span class="mono muted">${sp.score_before} → <b>${sp.score_after} pts</b> · ${sp.day} ${tStr} · ${fmtInt(sp.thread_comments || 0)}-cmt thread</span>
+                <span class="post-link muted" data-post-id="${sp.post_id}" data-post-uuid="${esc(sp.post_uuid || "")}" data-post-month="${sp.month}">on: ${esc(sp.post_title)}</span>
               </div>
+              ${sp.snippet ? `<div class="evidence-text">${esc(sp.snippet)}</div>` : ""}
             </div>`;
           },
         });

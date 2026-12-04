@@ -284,8 +284,28 @@ export function createDailyView(ctx, nav) {
     const q = state.query.trim().toLowerCase();
     const matchText = (...fields) => !q || fields.some((f) => String(f || "").toLowerCase().includes(q));
 
-    const topPosts = (hub.top_score || []).filter((p) => inLocalSpan(p.day) && matchText(p.title, p.author, p.domain));
-    const mostDiscussed = (hub.top_comments || []).filter((p) => inLocalSpan(p.day) && matchText(p.title, p.author, p.domain));
+    const dedupPosts = (arr, sortField) => {
+      const seen = new Set();
+      const out = [];
+      for (const p of arr) {
+        if (!p || seen.has(p.id)) continue;
+        seen.add(p.id);
+        out.push(p);
+      }
+      return out.sort((a, b) => (b[sortField] || 0) - (a[sortField] || 0));
+    };
+
+    const dossierTopPosts = validDossiers.flatMap((d) => d.top_posts || []);
+    const dossierMostDisc = validDossiers.flatMap((d) => d.most_discussed || []);
+    const hubTopPosts = (hub.top_score || []).filter((p) => inLocalSpan(p.day));
+    const hubMostDisc = (hub.top_comments || []).filter((p) => inLocalSpan(p.day));
+
+    const topPosts = dedupPosts([...dossierTopPosts, ...hubTopPosts], "peak_score").filter((p) =>
+      matchText(p.title, p.author, p.domain)
+    );
+    const mostDiscussed = dedupPosts([...dossierMostDisc, ...hubMostDisc], "peak_comments").filter((p) =>
+      matchText(p.title, p.author, p.domain)
+    );
     const allStickies = validDossiers
       .flatMap((d) => (d.stickies || []).map((p) => ({ ...p, day: d.day, month: d.month })))
       .filter((p) => matchText(p.title, p.author, p.domain))

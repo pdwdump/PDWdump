@@ -1,6 +1,6 @@
-// Platform Vitality & Longitudinal Trends — broken into 3 clean subtabs (expanded in Sidebar!)
+// Macro Trends: Stacked Volume + Score Trajectory Charts, Week-over-Week Delta Arrows, and Full-Roster Participant Turnover
 
-import { authorHtml, endStateBadge, esc, fmtInt } from "../api.js";
+import { agePill, authorHtml, endStateBadge, esc, fmtInt, mountInfiniteList } from "../api.js";
 import {
   linearRegression,
   renderChurnChart,
@@ -9,10 +9,28 @@ import {
 } from "../charts.js";
 
 const TABS = [
-  { key: "volume", label: "Volume & Users" },
-  { key: "scores", label: "Score Trajectory" },
+  { key: "volume", label: "Volume & Scores" },
   { key: "turnover", label: "Participant Turnover" },
 ];
+
+function addDays(dayStr, delta) {
+  const d = new Date(dayStr + "T00:00:00Z");
+  d.setUTCDate(d.getUTCDate() + delta);
+  return d.toISOString().slice(0, 10);
+}
+
+function deltaArrowHtml(curr, prev, isPct = false) {
+  if (prev === null || prev === undefined || prev === 0) return "";
+  const diff = curr - prev;
+  if (Math.abs(diff) < 0.01) return `<span class="muted" style="font-size:10px;margin-left:3px">·</span>`;
+  const up = diff > 0;
+  const col = up ? "var(--emerald)" : "var(--rose)";
+  const sym = up ? "▲" : "▼";
+  const txt = isPct
+    ? `${up ? "+" : ""}${((100 * diff) / Math.abs(prev)).toFixed(1)}%`
+    : `${up ? "+" : ""}${Number.isInteger(curr) ? fmtInt(Math.round(diff)) : diff.toFixed(1)}`;
+  return `<span style="color:${col};font-size:10px;margin-left:4px;white-space:nowrap">${sym}${txt}</span>`;
+}
 
 export function createVitalityView(ctx, nav) {
   const weeks = ctx.manifest.vitality_weekly || [];
@@ -20,7 +38,7 @@ export function createVitalityView(ctx, nav) {
   const churnWeeks = weeks.filter((w) => w.days_covered >= 5).slice(1, -1);
 
   const state = {
-    tab: "volume", // volume | scores | turnover
+    tab: "volume", // volume | turnover
     selectedTurnoverWeek: churnWeeks[churnWeeks.length - 1]?.week || weeks[0]?.week || "",
   };
   let container = null;
@@ -29,19 +47,35 @@ export function createVitalityView(ctx, nav) {
   function getActiveSubtab() { return state.tab; }
   function setSubtab(key) { state.tab = key; if (container) render(container); }
 
-  function renderTurnoverDetail(wrap) {
+  async function renderTurnoverDetail(wrap) {
     const w = weeks.find((x) => x.week === state.selectedTurnoverWeek) || churnWeeks[churnWeeks.length - 1];
     if (!wrap || !w) return;
     const net = (w.new_authors || 0) - (w.departed_authors || 0);
     const wIdx = churnWeeks.findIndex((cw) => cw.week === w.week);
     const hasPrev = wIdx > 0;
     const hasNext = wIdx >= 0 && wIdx < churnWeeks.length - 1;
+
+    // Ensure full authorTable (~369 KB gz) is loaded so we can show ALL profiled arrivals & departures for this week!
+    if (!ctx._loaded.authorTable) {
+      wrap.innerHTML = `<div class="card mono muted" style="margin-top:14px;padding:18px;text-align:center">Loading full user roster for ${esc(w.week)}…</div>`;
+      await ctx.ensureAuthorTable();
+    }
+
+    const wkStart = w.start_day;
+    const wkEnd = addDays(wkStart, 6);
+    const arrivals = (ctx.authorTable || [])
+      .filter((a) => a.first_day >= wkStart && a.first_day <= wkEnd)
+      .sort((a, b) => b.posts + b.comments - (a.posts + a.comments));
+    const departures = (ctx.authorTable || [])
+      .filter((a) => a.last_day >= wkStart && a.last_day <= wkEnd && a.end_state !== "active")
+      .sort((a, b) => b.posts + b.comments - (a.posts + a.comments));
+
     wrap.innerHTML = `
       <div class="card" style="margin-top:14px">
         <div class="card-head">
           <div>
-            <div class="card-title">Participant Turnover Breakdown — ${esc(w.week)} (${esc(w.start_day)})</div>
-            <div class="card-sub">Click any bar in the Turnover chart above or step through weeks below.</div>
+            <div class="card-title">Participant Turnover Breakdown — ${esc(w.week)} (${esc(wkStart)} → ${esc(wkEnd)})</div>
+            <div class="card-sub">Showing ALL ${fmtInt(arrivals.length)} profiled arrivals &amp; ${fmtInt(departures.length)} profiled departures for this week.</div>
           </div>
           <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
             <button class="btn btn-sm" id="vitPrevWk" ${hasPrev ? "" : "disabled"} title="Previous week">←</button>
@@ -57,57 +91,69 @@ export function createVitalityView(ctx, nav) {
           </div>
         </div>
 
-        <div class="grid-5" style="margin-bottom:12px">
-          <div class="kpi-tile"><div class="kpi-label">New Arrivals</div><div class="kpi-val" style="color:var(--emerald)">+${fmtInt(w.new_authors)}</div></div>
-          <div class="kpi-tile"><div class="kpi-label">Departed Total</div><div class="kpi-val" style="color:var(--rose)">-${fmtInt(w.departed_authors)}</div><div class="kpi-note">net ${net >= 0 ? "+" : ""}${fmtInt(net)}</div></div>
-          <div class="kpi-tile"><div class="kpi-label">Departed: Banned</div><div class="kpi-val" style="color:var(--rose)">${fmtInt(w.departed_banned || 0)}</div></div>
-          <div class="kpi-tile"><div class="kpi-label">Departed: Muzzled</div><div class="kpi-val" style="color:var(--orange)">${fmtInt(w.departed_muzzled || 0)}</div></div>
-          <div class="kpi-tile"><div class="kpi-label">Departed: Silent</div><div class="kpi-val">${fmtInt(w.departed_silent || 0)}</div></div>
+        <div class="grid-5" style="margin-bottom:14px">
+          <div class="kpi-tile"><div class="kpi-label">New Arrivals</div><div class="kpi-val" style="color:var(--emerald)">+${fmtInt(w.new_authors)}</div><div class="kpi-note">${fmtInt(arrivals.length)} profiled below</div></div>
+          <div class="kpi-tile"><div class="kpi-label">Total Departed</div><div class="kpi-val" style="color:var(--rose)">-${fmtInt(w.departed_authors)}</div><div class="kpi-note">${fmtInt(departures.length)} profiled below</div></div>
+          <div class="kpi-tile"><div class="kpi-label">Net Change</div><div class="kpi-val" style="color:${net >= 0 ? "var(--emerald)" : "var(--rose)"}">${net >= 0 ? "+" : ""}${fmtInt(net)}</div><div class="kpi-note">arrivals minus departures</div></div>
+          <div class="kpi-tile"><div class="kpi-label">Banned / Muzzled</div><div class="kpi-val" style="color:var(--rose)">${fmtInt((w.departed_banned || 0) + (w.departed_muzzled || 0))}</div><div class="kpi-note">${w.departed_banned || 0} banned · ${w.departed_muzzled || 0} muzzled</div></div>
+          <div class="kpi-tile"><div class="kpi-label">Silent Walkaways</div><div class="kpi-val">${fmtInt(w.departed_silent || 0)}</div><div class="kpi-note">left with clean unbanned tail</div></div>
         </div>
 
         <div class="grid-2">
           <div>
-            <div class="kpi-label" style="margin-bottom:6px">Top New Arrivals in ${esc(w.week)}</div>
-            <div class="table-wrap"><table class="data">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+              <div class="kpi-label" style="color:var(--emerald)">All Profiled Arrivals in ${esc(w.week)} (${fmtInt(arrivals.length)})</div>
+              <div id="arrStatus" class="mono muted" style="font-size:10.5px"></div>
+            </div>
+            <div class="table-wrap" style="max-height:460px;overflow-y:auto"><table class="data">
               <thead><tr><th>User</th><th>Status</th><th class="num">Posts</th><th class="num">Cmts</th><th>Age</th></tr></thead>
-              <tbody>
-                ${(w.new_top || [])
-                  .map(
-                    (a) => `<tr>
-                      <td>${authorHtml(a.author, a.tier)}</td>
-                      <td>${endStateBadge(a.end_state, 0)}</td>
-                      <td class="num">${fmtInt(a.posts)}</td>
-                      <td class="num">${fmtInt(a.comments)}</td>
-                      <td class="mono muted">${esc(a.joined || "—")}</td>
-                    </tr>`
-                  )
-                  .join("") || '<tr><td colspan="5" class="muted">No arrivals recorded.</td></tr>'}
-              </tbody>
-            </table></div>
+              <tbody id="arrTbody"></tbody>
+            </table><div id="arrSent" class="scroll-sentinel">Load more…</div></div>
           </div>
 
           <div>
-            <div class="kpi-label" style="margin-bottom:6px">Top Departed Users in ${esc(w.week)}</div>
-            <div class="table-wrap"><table class="data">
-              <thead><tr><th>User</th><th>Outcome</th><th class="num">Posts</th><th class="num">Cmts</th><th class="num">Nuked</th></tr></thead>
-              <tbody>
-                ${(w.departed_top || [])
-                  .map(
-                    (a) => `<tr>
-                      <td>${authorHtml(a.author, a.tier)}</td>
-                      <td>${endStateBadge(a.end_state, 0)}</td>
-                      <td class="num">${fmtInt(a.posts)}</td>
-                      <td class="num">${fmtInt(a.comments)}</td>
-                      <td class="num">${a.nuked ? `<span style="color:var(--rose)">${fmtInt(a.nuked)}</span>` : "0"}</td>
-                    </tr>`
-                  )
-                  .join("") || '<tr><td colspan="5" class="muted">No departures recorded.</td></tr>'}
-              </tbody>
-            </table></div>
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+              <div class="kpi-label" style="color:var(--rose)">All Profiled Departures in ${esc(w.week)} (${fmtInt(departures.length)})</div>
+              <div id="depStatus" class="mono muted" style="font-size:10.5px"></div>
+            </div>
+            <div class="table-wrap" style="max-height:460px;overflow-y:auto"><table class="data">
+              <thead><tr><th>User</th><th>Outcome</th><th class="num">Posts</th><th class="num">Cmts</th><th>Age</th></tr></thead>
+              <tbody id="depTbody"></tbody>
+            </table><div id="depSent" class="scroll-sentinel">Load more…</div></div>
           </div>
         </div>
       </div>
     `;
+
+    mountInfiniteList({
+      targetEl: wrap.querySelector("#arrTbody"),
+      sentinelEl: wrap.querySelector("#arrSent"),
+      statusEl: wrap.querySelector("#arrStatus"),
+      items: arrivals,
+      pageSize: 40,
+      renderItem: (a) => `<tr>
+        <td>${authorHtml(a.author, a.tier, a)}</td>
+        <td>${endStateBadge(a.end_state, a.gone_days)}</td>
+        <td class="num">${fmtInt(a.posts)}</td>
+        <td class="num">${fmtInt(a.comments)}</td>
+        <td>${agePill(a.joined)}</td>
+      </tr>`,
+    });
+
+    mountInfiniteList({
+      targetEl: wrap.querySelector("#depTbody"),
+      sentinelEl: wrap.querySelector("#depSent"),
+      statusEl: wrap.querySelector("#depStatus"),
+      items: departures,
+      pageSize: 40,
+      renderItem: (a) => `<tr>
+        <td>${authorHtml(a.author, a.tier, a)}</td>
+        <td>${endStateBadge(a.end_state, a.gone_days)}</td>
+        <td class="num">${fmtInt(a.posts)}</td>
+        <td class="num">${fmtInt(a.comments)}</td>
+        <td>${agePill(a.joined)}</td>
+      </tr>`,
+    });
 
     wrap.querySelector("#vitPrevWk").addEventListener("click", () => {
       if (hasPrev) {
@@ -147,7 +193,7 @@ export function createVitalityView(ctx, nav) {
       <div class="view-header">
         <div>
           <h1 class="view-title">Macro Trends</h1>
-          <div class="view-sub">Weekly activity, participant counts, engagement averages, and ordinary least-squares trendlines.</div>
+          <div class="view-sub">Weekly activity, score trajectory, participant counts, and ordinary least-squares trendlines.</div>
         </div>
         <div class="seg-bar" id="vitTabBar">
           ${TABS.map((t) => `<button class="seg-btn ${t.key === state.tab ? "active" : ""}" data-t="${t.key}">${t.label}</button>`).join("")}
@@ -175,42 +221,10 @@ export function createVitalityView(ctx, nav) {
               <div class="card-sub">Full 7-day weeks with OLS linear regression overlay. Amber bar indicates midterm election week (Nov 2).</div>
             </div>
           </div>
-          <div class="chart-box-lg"><canvas id="vitVolumeChart"></canvas></div>
+          <div class="chart-box"><canvas id="vitVolumeChart"></canvas></div>
         </div>
 
-        <div class="card">
-          <div class="card-head">
-            <div class="card-title">Weekly Vitality Ledger</div>
-            <div class="card-sub">Full-week totals, participant counts, and average engagement metrics</div>
-          </div>
-          <div class="table-wrap"><table class="data">
-            <thead>
-              <tr><th>Week</th><th class="num">Start</th><th class="num">Posts</th><th class="num">Comments</th><th class="num">Active Users</th><th class="num">Avg Post Score</th><th class="num">Avg Sticky Score</th><th class="num">Avg Cmt Score</th><th class="num">Cmts / Post</th></tr>
-            </thead>
-            <tbody>
-              ${activeFull
-                .map(
-                  (w) => `<tr style="${w.week === electionWk.week ? "background:rgba(245,158,11,0.08)" : ""}">
-                    <td class="mono">${esc(w.week)} ${w.week === electionWk.week ? '<span class="sig-pill sig-power">election</span>' : ""}</td>
-                    <td class="num muted">${w.start_day}</td>
-                    <td class="num">${fmtInt(w.posts)}</td>
-                    <td class="num">${fmtInt(w.comments)}</td>
-                    <td class="num">${fmtInt(w.active_authors)}</td>
-                    <td class="num">${w.avg_post_score}</td>
-                    <td class="num">${w.avg_sticky_score}</td>
-                    <td class="num">${w.avg_cmt_score}</td>
-                    <td class="num">${w.avg_cmts_per_post}</td>
-                  </tr>`
-                )
-                .join("")}
-            </tbody>
-          </table></div>
-        </div>
-      `;
-      renderVitalityVolumeChart("vitVolumeChart", spanWeeks.length ? spanWeeks : weeks);
-    } else if (state.tab === "scores") {
-      body.innerHTML = `
-        <div class="card">
+        <div class="card" style="margin-bottom:14px">
           <div class="card-head">
             <div>
               <div class="card-title">Post &amp; Comment Score Trajectory</div>
@@ -221,9 +235,40 @@ export function createVitalityView(ctx, nav) {
               <button class="btn btn-sm" id="vitGoCmts">Top Comments →</button>
             </div>
           </div>
-          <div class="chart-box-lg"><canvas id="vitScoreChart"></canvas></div>
+          <div class="chart-box-sm"><canvas id="vitScoreChart"></canvas></div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div class="card-title">Weekly Vitality Ledger (with Week-over-Week Deltas)</div>
+            <div class="card-sub">Green ▲ / Red ▼ arrows show change from the prior week</div>
+          </div>
+          <div class="table-wrap"><table class="data">
+            <thead>
+              <tr><th>Week</th><th class="num">Start</th><th class="num">Posts</th><th class="num">Comments</th><th class="num">Active Users</th><th class="num">Avg Post Score</th><th class="num">Avg Sticky Score</th><th class="num">Avg Cmt Score</th><th class="num">Cmts / Post</th></tr>
+            </thead>
+            <tbody>
+              ${activeFull
+                .map((w, i) => {
+                  const p = i > 0 ? activeFull[i - 1] : null;
+                  return `<tr style="${w.week === electionWk.week ? "background:rgba(245,158,11,0.08)" : ""}">
+                    <td class="mono">${esc(w.week)} ${w.week === electionWk.week ? '<span class="sig-pill sig-power">election</span>' : ""}</td>
+                    <td class="num muted">${w.start_day}</td>
+                    <td class="num">${fmtInt(w.posts)}${deltaArrowHtml(w.posts, p?.posts, true)}</td>
+                    <td class="num">${fmtInt(w.comments)}${deltaArrowHtml(w.comments, p?.comments, true)}</td>
+                    <td class="num">${fmtInt(w.active_authors)}${deltaArrowHtml(w.active_authors, p?.active_authors, true)}</td>
+                    <td class="num">${w.avg_post_score}${deltaArrowHtml(w.avg_post_score, p?.avg_post_score, false)}</td>
+                    <td class="num">${w.avg_sticky_score}${deltaArrowHtml(w.avg_sticky_score, p?.avg_sticky_score, false)}</td>
+                    <td class="num">${w.avg_cmt_score}${deltaArrowHtml(w.avg_cmt_score, p?.avg_cmt_score, false)}</td>
+                    <td class="num">${w.avg_cmts_per_post}${deltaArrowHtml(w.avg_cmts_per_post, p?.avg_cmts_per_post, false)}</td>
+                  </tr>`;
+                })
+                .join("")}
+            </tbody>
+          </table></div>
         </div>
       `;
+      renderVitalityVolumeChart("vitVolumeChart", spanWeeks.length ? spanWeeks : weeks);
       renderScoreDecayChart("vitScoreChart", spanWeeks.length ? spanWeeks : weeks);
       body.querySelector("#vitGoPosts").addEventListener("click", () => nav?.go?.("daily"));
       body.querySelector("#vitGoCmts").addEventListener("click", () => nav?.go?.("comments"));
@@ -233,7 +278,7 @@ export function createVitalityView(ctx, nav) {
           <div class="card-head">
             <div>
               <div class="card-title">Weekly Participant Turnover</div>
-              <div class="card-sub">First-time seen vs last-seen users per full week · <b>click any bar</b> to inspect that week's arrivals &amp; departures below</div>
+              <div class="card-sub">First-time seen vs last-seen users per full week · <b>click any bar</b> to inspect all arrivals &amp; departures below</div>
             </div>
             <button class="btn btn-sm" id="vitGoUsersInactive">Inactive Users in Directory →</button>
           </div>

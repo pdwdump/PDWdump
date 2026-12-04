@@ -119,6 +119,7 @@ NARRATIVE_TERMS: list[tuple[str, str, tuple[str, ...], tuple[str, ...], tuple[st
     ("Deportations / Remigration", "Immigration", ("remigration", "remigrate"), ("deport",), ()),
     ("ICE / Border", "Immigration", ("ice", "border", "borders"), (), ("ice raid", "ice raids", "sanctuary city", "sanctuary cities", "sanctuary state")),
     ("H1B / Birthright / Somali", "Immigration", ("h1b", "h1bs", "birthright", "somali", "somalis", "somalia", "somalian"), (), ("h 1b", "birthright citizenship")),
+    ("Muslims / Islam / Slang", "Immigration", ("muslim", "muslims", "islam", "islamic", "islamist", "islamists", "mosque", "mosques", "sharia", "muzzie", "muzzies", "muzzy", "mudslime", "mudslimes", "mohammedan", "jihad", "jihadist", "jihadists"), (), ()),
 
     # 5. Foreign Policy
     ("Israel / Netanyahu", "Foreign Policy", ("israel", "israeli", "israelis", "netanyahu", "bibi"), (), ()),
@@ -137,6 +138,12 @@ NARRATIVE_TERMS: list[tuple[str, str, tuple[str, ...], tuple[str, ...], tuple[st
     ("Winning / Based", "Economy, Tech & Mood", ("winning", "based"), (), ()),
     ("Shill / Glowie / Fed", "Economy, Tech & Mood", ("shill", "shills", "shilling", "glowie", "glowies", "glowpost", "glowposting", "fed", "feds", "fedpost", "fedposting"), (), ("glow post", "fed post")),
     ("Doomer / Cope", "Economy, Tech & Mood", ("doomer", "doomers", "doomerism", "dooming", "blackpill", "blackpilled", "blackpilling", "cope", "coping", "copium", "nothingburger", "nothingburgers"), (), ("black pill", "nothing burger")),
+
+    # 7. Raw Language & Slang (descriptive forum lexicon tracking)
+    ("Profanity (Fuck / Shit)", "Raw Language & Slang", ("fuck", "fucked", "fucker", "fuckers", "fucking", "motherfucker", "motherfucking", "shit", "shitty", "bullshit", "asshole", "assholes", "bitch", "bitches", "cunt", "cunts"), (), ()),
+    ("Racial / Ethnic Slurs", "Raw Language & Slang", ("nigger", "niggers", "nigga", "niggas", "nog", "nogs", "jogger", "joggers", "dindu", "dindus", "pajeet", "pajeets", "jeet", "jeets", "wetback", "wetbacks", "beaner", "beaners", "chink", "chinks", "spic", "spics", "kike", "kikes"), (), ()),
+    ("Homophobic / Gender Slang", "Raw Language & Slang", ("fag", "fags", "faggot", "faggots", "faggotry", "tranny", "trannies", "troon", "troons", "dyke", "dykes", "retard", "retards", "retarded"), (), ()),
+    ("Violent / Militant Phrasing", "Raw Language & Slang", ("hang", "hanged", "hanging", "gallows", "rope", "woodchipper", "chipper", "treason", "execution", "executions", "execute", "executed", "firing"), (), ("firing squad", "day of the rope", "lock and load", "tree of liberty")),
 ]
 
 # Pre-build O(1) word -> [term_name] lookup + stem list + multi-word phrase list for fast scanning
@@ -152,15 +159,15 @@ for _tname, _, _exacts, _stems, _phrases in NARRATIVE_TERMS:
         _PHRASE_TERMS.append((_ph, _tname))
 
 
-def _guess_timezone(hours_24: list[int], entropy: float, sleep_gap: int) -> tuple[str, int | None]:
-    """Estimate user's likely timezone region from their 7-hour minimum-activity sleep trough.
-    Assumes human sleep midpoint is ~04:00 local time. Returns (label, utc_offset).
+def _guess_timezone(hours_24: list[int], entropy: float, sleep_gap: int) -> tuple[str, int | None, float]:
+    """Estimate user's likely timezone from their 7-hour minimum-activity sleep trough.
+    Assumes human sleep midpoint is ~04:00 local time.
+    Returns (label, utc_offset, trough_ratio) where trough_ratio = quietest-7h avg / overall avg.
+    Only labels '24/7' if there is genuinely NO discernible sleep dip (trough_ratio >= 0.58 & entropy >= 0.965).
     """
     tot = sum(hours_24)
-    if tot < 40:
-        return ("", None)
-    if sleep_gap <= 1 and entropy >= 0.95 and tot >= 150:
-        return ("24/7", None)
+    if tot < 30:
+        return ("", None, 0.0)
     # Circular 7-hour minimum window
     best_start = 0
     best_sum = 10**12
@@ -169,11 +176,15 @@ def _guess_timezone(hours_24: list[int], entropy: float, sleep_gap: int) -> tupl
         if s < best_sum:
             best_sum = s
             best_start = start
+    avg_hr = tot / 24.0
+    trough_ratio = round((best_sum / 7.0) / max(0.001, avg_hr), 3)
+    if trough_ratio >= 0.58 and entropy >= 0.965 and tot >= 200:
+        return ("24/7", None, trough_ratio)
     trough_mid_utc = (best_start + 3) % 24
     # Local 04:00 == trough_mid_utc + offset  => offset = 4 - trough_mid_utc (wrapped to -11..+12)
     offset = ((4 - trough_mid_utc + 11) % 24) - 11
     sign = "+" if offset >= 0 else ""
-    return (f"GMT{sign}{offset}", offset)
+    return (f"GMT{sign}{offset}", offset, trough_ratio)
 
 
 def _max_10h_concentration(hours_24: list[int]) -> tuple[float, int]:
@@ -941,6 +952,16 @@ class ForensicAnalyzer:
             day = _day_str(t1)
             dt_min = max(1, int(round((t1 - t0) / 60_000.0)))
             vel_hr = round(ds * 60.0 / dt_min, 1)
+            is_st_post = bool(p["is_stickied"]) if p else False
+            # Discerning filter: eliminate normal sticky-thread upvote flow!
+            # On stickied posts, require extreme jump (>=+65 pts & >=90 pts/hr, or low-base >=+55 in <=45m).
+            # On non-stickied posts, require >=+28 pts in <=75m (with velocity >=32 pts/hr).
+            if is_st_post:
+                if not ((ds >= 65 and vel_hr >= 90.0) or (s0 <= 5 and ds >= 55 and dt_min <= 45)):
+                    continue
+            else:
+                if ds < 28 or vel_hr < 32.0:
+                    continue
             vel_mult = round(vel_hr / 3.5, 1)
             a_spikes[author] += 1
             rec = {
@@ -948,7 +969,7 @@ class ForensicAnalyzer:
                 "post_id": pid,
                 "post_uuid": p["uuid"] if p else "",
                 "post_title": _trunc(p["title"], 90) if p else "",
-                "is_sticky_post": bool(p["is_stickied"]) if p else False,
+                "is_sticky_post": is_st_post,
                 "thread_comments": p["peak_comments"] if p else 0,
                 "post_score": p["peak_score"] if p else 0,
                 "author": author,
@@ -969,26 +990,6 @@ class ForensicAnalyzer:
                 day_spikes[day].append(rec)
             if p:
                 self.flagged_post_ids_by_month[p["month"]].add(pid)
-
-        # Fetch upvote-over-time curves for the top 250 fast comment vote-bombs
-        top_spike_cids = list({sp["comment_id"] for sp in self.comment_spikes[:250]})
-        if top_spike_cids:
-            qmarks = ",".join("?" for _ in top_spike_cids)
-            snap_map: dict[int, list[tuple[int, int]]] = defaultdict(list)
-            for cid_s, oms_s, sc_s in self.conn.execute(
-                f"SELECT comment_id, observed_ms, score FROM comment_snapshots WHERE comment_id IN ({qmarks}) ORDER BY comment_id, observed_ms",
-                top_spike_cids,
-            ):
-                snap_map[cid_s].append((oms_s, sc_s))
-            for sp in self.comment_spikes[:250]:
-                pts = snap_map.get(sp["comment_id"])
-                if pts and len(pts) >= 2:
-                    t_base = pts[0][0]
-                    # Downsample to at most 18 points preserving endpoints and jump
-                    if len(pts) > 18:
-                        step = (len(pts) - 1) / 17.0
-                        pts = [pts[int(round(i * step))] for i in range(18)]
-                    sp["curve"] = [[int(round((oms - t_base) / 60_000.0)), sc] for oms, sc in pts]
 
         return {
             "a_cmts": a_cmts,
@@ -1148,13 +1149,13 @@ class ForensicAnalyzer:
             total_actions = posts_n + cmts_n
 
             if (
-                posts_n < 4
-                and cmts_n < 25
+                posts_n < 2
+                and cmts_n < 5
                 and stickies_n == 0
                 and a not in self.api_mods
                 and a not in self.api_admins
                 and a not in self.api_pros
-                and a_removed[a] < 5
+                and a_removed[a] < 3
                 and a_spikes[a] == 0
             ):
                 continue
@@ -1298,28 +1299,25 @@ class ForensicAnalyzer:
                         f"topic obsession: '{t_name}' in {t_cnt}/{cmts_n} cmts ({int(round(t_share*100))}% · {rel_lift:.0f}× site norm)"
                     )
 
-            # Timezone guess, 10h shift concentration, and average comment length (pithiness)
-            tz_label, _ = _guess_timezone(hrs, entropy, max_sleep_gap)
+            # Timezone guess, trough flatness, 10h shift concentration, and average comment length
+            tz_label, _, trough_ratio = _guess_timezone(hrs, entropy, max_sleep_gap)
             shift_pct, shift_start_h = _max_10h_concentration(hrs)
             c_len_cnt = cdata["a_cmt_len_cnt"].get(a, 0)
             avg_cmt_len = round(cdata["a_cmt_len_sum"].get(a, 0) / c_len_cnt, 1) if c_len_cnt >= 20 else None
 
             # --- Selective, Informative Bot / Automation Score (0..100) ---
-            # Requires genuine mechanical signals rather than mere high human volume!
+            # Requires genuine mechanical signals; circadian flatness is weighted modestly and requires no sleep dip!
             bot_score = 0
             bot_reasons: list[str] = []
 
-            # 1. Circadian flatness (lack of human sleep trough across significant sample)
+            # 1. Circadian flatness (only when quietest 7h window is >=52% of average — truly no sleep dip!)
             if total_actions >= 200 and active_days >= 7:
-                if entropy >= 0.96 and max_sleep_gap == 0:
-                    bot_score += 48
-                    bot_reasons.append(f"zero sleep trough (entropy {entropy}, 0h gap across {total_actions:,} actions)")
-                elif entropy >= 0.94 and max_sleep_gap <= 1:
-                    bot_score += 36
-                    bot_reasons.append(f"flat 24/7 clock (entropy {entropy}, {max_sleep_gap}h gap)")
-                elif entropy >= 0.92 and max_sleep_gap <= 2:
-                    bot_score += 22
-                    bot_reasons.append(f"near-24/7 cadence (entropy {entropy}, {max_sleep_gap}h gap)")
+                if trough_ratio >= 0.62 and entropy >= 0.97:
+                    bot_score += 24
+                    bot_reasons.append(f"flat 24/7 clock (trough {int(round(trough_ratio*100))}% of avg, entropy {entropy})")
+                elif trough_ratio >= 0.52 and entropy >= 0.955:
+                    bot_score += 14
+                    bot_reasons.append(f"weak sleep trough ({int(round(trough_ratio*100))}% of avg, entropy {entropy})")
 
             # 2. Pure automated link feeder (hundreds of posts, near-zero comments)
             if posts_n >= 150 and cmts_n <= max(5, int(posts_n * 0.05)):
@@ -2139,6 +2137,29 @@ class ForensicAnalyzer:
             banned_today.sort(key=lambda x: (x["comments"] + x["posts"] * 5), reverse=True)
             cal_row["banned_users"] = len(banned_today)
 
+            # Per-day Top 15 Posts by Score + Top 10 Most Discussed Posts (for Timespan Explorer jogging!)
+            def _day_post_row(p: dict) -> dict:
+                ttl_m = round((p["first_sticky_ms"] - p["created_ms"]) / 60_000.0, 1) if p["first_sticky_ms"] else None
+                return {
+                    "id": p["id"],
+                    "uuid": p["uuid"],
+                    "day": day,
+                    "month": day[:7],
+                    "title": _trunc(p["title"], 120),
+                    "author": p["author"],
+                    "tier": self.priv_map.get(p["author"], "regular"),
+                    "domain": p["domain"],
+                    "x_handle": p["x_handle"],
+                    "peak_score": p["peak_score"],
+                    "peak_comments": p["peak_comments"],
+                    "is_stickied": p["is_stickied"],
+                    "lift": p["lift"],
+                    "ttl_min": ttl_m,
+                }
+
+            day_top_posts = [_day_post_row(p) for p in sorted(plist, key=lambda x: x["peak_score"], reverse=True)[:15]]
+            day_most_discussed = [_day_post_row(p) for p in sorted(plist, key=lambda x: x["peak_comments"], reverse=True)[:10]]
+
             day_dossiers[day] = {
                 "day": day,
                 "month": day[:7],
@@ -2149,6 +2170,8 @@ class ForensicAnalyzer:
                     "stickies": hr_stickies,
                     "removals": cdata["day_rem_hours"].get(day, [0] * 24),
                 },
+                "top_posts": day_top_posts,
+                "most_discussed": day_most_discussed,
                 "stickies": sticky_items,
                 "top_comments": day_top_comments_list,
                 "flagged_posts": flagged_posts,
@@ -2261,6 +2284,13 @@ class ForensicAnalyzer:
             if p["peak_score"] >= 50 and p["peak_comments"] >= 5 and not p["is_stickied"]
         ]
         organic_median_ratio = round(float(_median(organic_ratios) or 9.5), 1)
+        # Representative samples of normal organic posts & stickied posts for Vote Irregularities comparison plot
+        reg_pool = [p for p in self.posts.values() if not p["is_stickied"] and not p["is_silent_boost"] and p["peak_score"] >= 80 and p["peak_comments"] >= 4]
+        st_pool = [p for p in self.posts.values() if p["is_stickied"] and p["peak_score"] >= 120 and p["peak_comments"] >= 5]
+        reg_step = max(1, len(reg_pool) // 180)
+        st_step = max(1, len(st_pool) // 140)
+        organic_sample = [[p["peak_score"], p["peak_comments"], p["eng_ratio"]] for p in reg_pool[::reg_step][:180]]
+        sticky_sample = [[p["peak_score"], p["peak_comments"], p["eng_ratio"]] for p in st_pool[::st_step][:140]]
 
         def _compact_post(p: dict) -> dict:
             return {
@@ -2620,6 +2650,8 @@ class ForensicAnalyzer:
             "removal_sources": dict(global_rem_sources.most_common()),
             "removal_by_age": global_rem_age_list,
             "organic_median_ratio": organic_median_ratio,
+            "organic_sample": organic_sample,
+            "sticky_sample": sticky_sample,
             "silent_boosts": [_compact_post(p) for p in top_silent_boosts],
             "flat_jumps": [_compact_post(p) for p in top_flat_jumps],
             "fast_comment_spikes": self.comment_spikes[:250],

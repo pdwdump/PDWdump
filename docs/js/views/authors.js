@@ -205,7 +205,7 @@ export function createAuthorsView(ctx, nav) {
       <div class="view-header">
         <div>
           <h1 class="view-title">User Directory</h1>
-          <div class="view-sub">${fmtInt(allUsers.length)} profiled users (≥25 comments or ≥4 posts) out of ${fmtInt(totalSeen)} total unique users seen · click any column header to sort.</div>
+          <div class="view-sub">${fmtInt(allUsers.length)} profiled users (≥5 comments or ≥2 posts) out of ${fmtInt(totalSeen)} total unique users seen · click any column header to sort.</div>
         </div>
         <input id="authorSearchInput" class="input" type="search" placeholder="Search username…" value="${esc(state.query)}" />
       </div>

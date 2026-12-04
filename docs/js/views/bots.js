@@ -1,6 +1,17 @@
 // Bots, Copy-Paste Spammers, Shills & Sticky Snipers — with Status Filters, Activity Sparklines & Clickable Column Sorting
 
-import { authorHtml, clockStripHtml, endStateBadge, esc, fmtInt, mountInfiniteList, tzPill, weekStripHtml } from "../api.js";
+import { clockStripHtml, endStateBadge, esc, fmtInt, mountInfiniteList, privPill, tzPill, weekStripHtml } from "../api.js";
+
+// Clean badge renderer for Bots & Shills: omits implied 'bot' pill and caps at 2 additional badges max
+function botsAuthorHtml(a) {
+  const pills = [];
+  if (a.tier && a.tier !== "regular" && a.tier !== "bot") pills.push(a.tier);
+  for (const t of a.tags || []) {
+    if (t && t !== "bot" && !pills.includes(t) && pills.length < 2) pills.push(t);
+  }
+  const pillHtml = pills.slice(0, 2).map((t) => ` ${privPill(t)}`).join("");
+  return `<span class="author-link" data-author="${esc(a.author)}">${esc(a.author)}</span>${pillHtml}`;
+}
 
 export function createBotsView(ctx, nav) {
   const state = {
@@ -121,7 +132,7 @@ export function createBotsView(ctx, nav) {
           items: list,
           pageSize: 40,
           renderItem: (a) => `<tr>
-            <td>${authorHtml(a.author, a.tier, a)}</td>
+            <td>${botsAuthorHtml(a)}</td>
             <td class="num"><span class="sig-pill sig-bot">${a.bot_score}</span></td>
             <td>${endStateBadge(a.end_state, a.gone_days)}</td>
             <td>${weekStripHtml(a.weekly, ctx.manifest.weeks)}</td>
@@ -147,7 +158,7 @@ export function createBotsView(ctx, nav) {
           items: list,
           pageSize: 40,
           renderItem: (a) => `<tr>
-            <td>${authorHtml(a.author, a.tier, a)}</td>
+            <td>${botsAuthorHtml(a)}</td>
             <td class="num"><span class="sig-pill sig-bot">${a.dup_pct}%</span></td>
             <td>${endStateBadge(a.end_state, a.gone_days)}</td>
             <td class="num">${fmtInt(a.comments)}</td>
@@ -160,7 +171,11 @@ export function createBotsView(ctx, nav) {
           </tr>`,
         });
       } else if (state.mode === "snipers") {
-        b.innerHTML = `<div class="table-wrap"><table class="data">
+        b.innerHTML = `
+          <div style="background:var(--surface-2);border:1px solid var(--border);border-radius:8px;padding:9px 12px;margin-bottom:10px;font-size:12px;line-height:1.5;color:var(--ink-soft)">
+            <b style="color:var(--ink)">What is Sticky &amp; /new Sniping?</b> Accounts that repeatedly land comments within <b>60 seconds</b> of a brand-new post going live (camping <code>/new</code> or running polling scripts) or within <b>120 seconds</b> of a thread getting stickied — often used to lock in the top-voted comment slot before organic readers arrive.
+          </div>
+          <div class="table-wrap"><table class="data">
           <thead><tr><th>User</th>${th("sticky_snipes", "Sticky Snipes")}${th("fast_cmts", "Sub-60s")}${th("fast_rate", "Sub-60s %")}${th("avg_cmt_score", "Avg Score")}${th("comments", "Total Cmts")}<th>Activity</th><th>24h Clock</th><th>Est. TZ</th></tr></thead>
           <tbody id="botTbody"></tbody>
         </table></div><div id="botSentinel" class="scroll-sentinel">Loading more…</div>`;
@@ -171,7 +186,7 @@ export function createBotsView(ctx, nav) {
           items: list,
           pageSize: 40,
           renderItem: (a) => `<tr>
-            <td>${authorHtml(a.author, a.tier, a)}</td>
+            <td>${botsAuthorHtml(a)}</td>
             <td class="num"><span class="sig-pill sig-power">${fmtInt(a.sticky_snipes)}</span></td>
             <td class="num">${fmtInt(a.fast_cmts)}</td>
             <td class="num">${a.fast_rate}%</td>
@@ -194,7 +209,7 @@ export function createBotsView(ctx, nav) {
           items: list,
           pageSize: 40,
           renderItem: (a) => `<tr>
-            <td>${authorHtml(a.author, a.tier, a)}</td>
+            <td>${botsAuthorHtml(a)}</td>
             <td class="num"><span class="sig-pill sig-shill">${a.shill_score}</span></td>
             <td>${endStateBadge(a.end_state, a.gone_days)}</td>
             <td class="mono">${esc(a.shill_target)}</td>
