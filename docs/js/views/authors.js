@@ -72,8 +72,7 @@ export function createAuthorsView(ctx, nav) {
     return a.last_day >= ctx.span.from && a.first_day <= ctx.span.to;
   }
 
-  function matchesRole(a) {
-    const f = state.filter;
+  function matchesRoleKey(a, f) {
     if (f === "all") return true;
     if (f === "mods") return a.tier === "mod" || a.tier === "admin";
     if (f === "modpet") return hasTag(a, "modpet");
@@ -84,6 +83,10 @@ export function createAuthorsView(ctx, nav) {
     if (f === "burner") return hasTag(a, "burner") || a.burner_score >= 40;
     if (f === "power") return a.tier === "power";
     return true;
+  }
+
+  function matchesRole(a) {
+    return matchesRoleKey(a, state.filter);
   }
 
   function standardThead() {
@@ -201,6 +204,14 @@ export function createAuthorsView(ctx, nav) {
     container = el;
     const allUsers = ctx.authorTable || [];
     const totalSeen = ctx.manifest.totals.unique_authors || allUsers.length;
+    const baseSpanUsers = allUsers.filter((a) => matchesSpan(a));
+    const roleCounts = {};
+    for (const f of FILTERS) {
+      roleCounts[f.key] = f.key === "mods"
+        ? (ctx.manifest.moderators || []).length
+        : baseSpanUsers.filter((a) => matchesRoleKey(a, f.key)).length;
+    }
+
     el.innerHTML = `
       <div class="view-header">
         <div>
@@ -214,7 +225,7 @@ export function createAuthorsView(ctx, nav) {
         <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px">
           <div class="seg-bar" id="authorFilterBar">
             ${FILTERS.map(
-              (f) => `<button class="seg-btn ${f.key === state.filter ? "active" : ""}" data-filter="${f.key}">${f.label}</button>`
+              (f) => `<button class="seg-btn ${f.key === state.filter ? "active" : ""}" data-filter="${f.key}">${f.label.replace(/\s*\(\d+\)$/, "")} (${fmtInt(roleCounts[f.key] || 0)})</button>`
             ).join("")}
           </div>
           <div class="seg-bar" id="authorStatusBar"></div>

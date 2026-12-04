@@ -1053,3 +1053,14 @@ table.data th.sortable.sorted {
   border: 1px solid var(--border-strong);
   border-radius: 8px;
 }
+
+/* Clickable sidebar taxonomy items */
+.legend-item[data-tax-tab] {
+  cursor: pointer;
+  padding: 2px 4px;
+  border-radius: 5px;
+  transition: background 0.12s ease;
+}
+.legend-item[data-tax-tab]:hover {
+  background: var(--surface-2);
+}

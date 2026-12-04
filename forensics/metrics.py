@@ -138,12 +138,6 @@ NARRATIVE_TERMS: list[tuple[str, str, tuple[str, ...], tuple[str, ...], tuple[st
     ("Winning / Based", "Economy, Tech & Mood", ("winning", "based"), (), ()),
     ("Shill / Glowie / Fed", "Economy, Tech & Mood", ("shill", "shills", "shilling", "glowie", "glowies", "glowpost", "glowposting", "fed", "feds", "fedpost", "fedposting"), (), ("glow post", "fed post")),
     ("Doomer / Cope", "Economy, Tech & Mood", ("doomer", "doomers", "doomerism", "dooming", "blackpill", "blackpilled", "blackpilling", "cope", "coping", "copium", "nothingburger", "nothingburgers"), (), ("black pill", "nothing burger")),
-
-    # 7. Raw Language & Slang (descriptive forum lexicon tracking)
-    ("Profanity (Fuck / Shit)", "Raw Language & Slang", ("fuck", "fucked", "fucker", "fuckers", "fucking", "motherfucker", "motherfucking", "shit", "shitty", "bullshit", "asshole", "assholes", "bitch", "bitches", "cunt", "cunts"), (), ()),
-    ("Racial / Ethnic Slurs", "Raw Language & Slang", ("nigger", "niggers", "nigga", "niggas", "nog", "nogs", "jogger", "joggers", "dindu", "dindus", "pajeet", "pajeets", "jeet", "jeets", "wetback", "wetbacks", "beaner", "beaners", "chink", "chinks", "spic", "spics", "kike", "kikes"), (), ()),
-    ("Homophobic / Gender Slang", "Raw Language & Slang", ("fag", "fags", "faggot", "faggots", "faggotry", "tranny", "trannies", "troon", "troons", "dyke", "dykes", "retard", "retards", "retarded"), (), ()),
-    ("Violent / Militant Phrasing", "Raw Language & Slang", ("hang", "hanged", "hanging", "gallows", "rope", "woodchipper", "chipper", "treason", "execution", "executions", "execute", "executed", "firing"), (), ("firing squad", "day of the rope", "lock and load", "tree of liberty")),
 ]
 
 # Pre-build O(1) word -> [term_name] lookup + stem list + multi-word phrase list for fast scanning
@@ -428,7 +422,8 @@ class ForensicAnalyzer:
             link = r[5] or ""
             domain = (r[4] or "").strip()
             x_handle = extract_x_handle(link)
-            is_silent_boost = peak_score >= 150 and peak_comments <= 3
+            # Strictly exclude stickied & likely-stickied (eff_sticky >= 300) posts from Silent Boosts
+            is_silent_boost = (not is_stickied) and (not eff_sticky) and peak_score >= 150 and peak_comments <= 3
 
             self.posts[pid] = {
                 "id": pid,
@@ -553,6 +548,7 @@ class ForensicAnalyzer:
             dt_min = (obs - prev_obs) / 60_000.0
             if (
                 not p["is_stickied"]
+                and not p["eff_sticky"]
                 and 1.0 <= dt_min <= 90.0
                 and ds >= 80
                 and dc <= 3
@@ -952,16 +948,10 @@ class ForensicAnalyzer:
             day = _day_str(t1)
             dt_min = max(1, int(round((t1 - t0) / 60_000.0)))
             vel_hr = round(ds * 60.0 / dt_min, 1)
-            is_st_post = bool(p["is_stickied"]) if p else False
-            # Discerning filter: eliminate normal sticky-thread upvote flow!
-            # On stickied posts, require extreme jump (>=+65 pts & >=90 pts/hr, or low-base >=+55 in <=45m).
-            # On non-stickied posts, require >=+28 pts in <=75m (with velocity >=32 pts/hr).
-            if is_st_post:
-                if not ((ds >= 65 and vel_hr >= 90.0) or (s0 <= 5 and ds >= 55 and dt_min <= 45)):
-                    continue
-            else:
-                if ds < 28 or vel_hr < 32.0:
-                    continue
+            is_st_post = bool(p["is_stickied"] or p["eff_sticky"]) if p else False
+            # Strictly exclude stickied & likely-stickied threads from Fast Comment Vote-Bombs
+            if is_st_post or ds < 28 or vel_hr < 32.0:
+                continue
             vel_mult = round(vel_hr / 3.5, 1)
             a_spikes[author] += 1
             rec = {
@@ -1445,18 +1435,18 @@ class ForensicAnalyzer:
             vote_score = min(100, vote_score)
 
             # --- Nuanced Primary Tier + Multi-Tag Assignment ---
-            # Evaluate each independent signal cleanly so accounts with 2+ strong signals get multiple badges!
-            # 'power' is strictly reserved for mostly organic high-volume contributors (no manip/bot/shill/troll/shadow/burner).
+            # Veteran accounts (4y–6y+) require stronger evidence before flagging malfeasance!
+            is_veteran = bool(joined and re.match(r"^[4-9]y$", str(joined).strip()))
             is_modpet = (stickies_n >= 120 and costicky >= 3) or (stickies_n >= 15 and sticky_pct >= 30.0)
-            is_bot = bot_score >= 42
-            is_shill = shill_score >= 55
-            is_manip = (sb_n + fj_n) >= 5 or vote_score >= 55
+            is_bot = bot_score >= (56 if is_veteran else 42)
+            is_shill = shill_score >= (68 if is_veteran else 55)
+            is_manip = ((sb_n + fj_n) >= (8 if is_veteran else 5)) or (vote_score >= (72 if is_veteran else 55))
             is_troll = (
                 is_catchphrase_troll
-                or (end_state == "banned" and (rem_n >= 20 or nuke_n >= 12))
-                or (rem_score >= 68 and stickies_n < 5)
+                or (end_state == "banned" and (rem_n >= (30 if is_veteran else 20) or nuke_n >= 12))
+                or (rem_score >= (78 if is_veteran else 68) and stickies_n < 5)
             )
-            is_burner = burner_score >= 55
+            is_burner = burner_score >= (68 if is_veteran else 55)
 
             shadow_reasons: list[str] = []
             is_shadow = False

@@ -10,7 +10,6 @@ const CAT_COLORS = {
   "Immigration": "244, 63, 94",             // crimson
   "Foreign Policy": "34, 211, 238",         // cyan
   "Economy, Tech & Mood": "52, 211, 153",   // emerald
-  "Raw Language & Slang": "244, 63, 94",    // crimson
 };
 
 export function createNarrativesView(ctx, nav) {

@@ -478,6 +478,9 @@ async function boot() {
     document.querySelectorAll(".side-btn").forEach((b) => {
       b.addEventListener("click", () => switchView(b.dataset.view));
     });
+    document.querySelectorAll(".legend-item[data-tax-tab]").forEach((item) => {
+      item.addEventListener("click", () => nav.openUsersSubtab(item.dataset.taxTab));
+    });
     document.getElementById("brandHome").addEventListener("click", () => switchView("overview"));
 
     const tagBox = document.getElementById("toggleTags");

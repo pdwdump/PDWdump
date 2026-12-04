@@ -182,7 +182,7 @@ export function createVotesView(ctx, nav) {
       const statusEl = el.querySelector("#voteStatus");
       if (state.tab === "silent") {
         b.innerHTML = `<div class="table-wrap"><table class="data">
-          <thead><tr><th>Post</th><th>User</th><th class="num">Date</th><th class="num">Peak Score ↓</th><th class="num">Cmts</th><th>Why It's Irregular</th></tr></thead>
+          <thead><tr><th>Post</th><th>User</th><th>Sticky</th><th class="num">Date</th><th class="num">Peak Score ↓</th><th class="num">Cmts</th><th>Why It's Irregular</th></tr></thead>
           <tbody id="voteTbody"></tbody>
         </table></div><div id="voteSentinel" class="scroll-sentinel">Loading more…</div>`;
         mountInfiniteList({
@@ -194,8 +194,9 @@ export function createVotesView(ctx, nav) {
           renderItem: (p) => {
             const mult = (p.eng_ratio / organicRatio).toFixed(1);
             return `<tr class="clickable" data-post-id="${p.id}" data-post-uuid="${esc(p.uuid || "")}" data-post-month="${p.month}">
-              <td><span class="post-link">${esc(p.title)}</span> ${p.is_stickied ? '<span class="sig-pill sig-power">sticky</span>' : ""}</td>
+              <td><span class="post-link">${esc(p.title)}</span></td>
               <td>${authorHtml(p.author, p.tier)}</td>
+              <td>${p.is_stickied ? '<span class="sig-pill sig-power">sticky</span>' : '<span class="muted">no</span>'}</td>
               <td class="num muted">${p.day}</td>
               <td class="num"><span class="sig-pill sig-vote">${fmtInt(p.peak_score)}</span></td>
               <td class="num">${fmtInt(p.peak_comments)}</td>
