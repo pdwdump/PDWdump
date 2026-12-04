@@ -56,14 +56,16 @@ export function createOverviewView(ctx, nav) {
         <div class="kpi-tile">
           <div class="kpi-label">Flagged Archetypes</div>
           <div class="kpi-val" style="font-size:12px;margin-top:5px;display:flex;gap:4px;flex-wrap:wrap">
+            <span class="pill pill-power">${bc.power || 0} power</span>
             <span class="pill pill-modpet">${bc.modpet || 0} modpet</span>
+            <span class="pill pill-shadow">${bc.shadow || 0} shadow</span>
             <span class="pill pill-manip">${bc.manip || 0} manip</span>
             <span class="pill pill-bot">${bc.bot || 0} bot</span>
             <span class="pill pill-shill">${bc.shill || 0} shill</span>
-            <span class="pill pill-shadow">${bc.shadow || 0} shadow</span>
             <span class="pill pill-burner">${bc.burner || 0} burner</span>
+            <span class="pill pill-troll">${bc.troll || 0} troll</span>
           </div>
-          <div class="kpi-note">${bc.troll || 0} troll · ${bc.power || 0} power</div>
+          <div class="kpi-note">${bc.mod || 24} authoritative mods</div>
         </div>
       </div>
 

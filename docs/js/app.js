@@ -268,7 +268,7 @@ async function boot() {
     document.getElementById("corpusRibbon").innerHTML = `
       <div class="cr-stat"><span class="cr-val">${fmtInt(t.comments)}</span><span class="cr-lbl">comments</span></div>
       <div class="cr-stat"><span class="cr-val">${fmtInt(t.posts)}</span><span class="cr-lbl">posts</span></div>
-      <div class="cr-stat"><span class="cr-val">${fmtInt(t.unique_authors)}</span><span class="cr-lbl">users</span></div>
+      <div class="cr-stat" title="${fmtInt(t.unique_authors)} total unique users seen · ${fmtInt(t.authors_profiled)} profiled in User Directory (≥25 cmts or ≥4 posts)"><span class="cr-val">${fmtInt(t.unique_authors)}</span><span class="cr-lbl">users (${fmtInt(t.authors_profiled)} prof)</span></div>
       <div class="cr-stat"><span class="cr-val" style="color:var(--amber)">${fmtInt(t.stickies)}</span><span class="cr-lbl">stickies</span></div>
       <div class="cr-stat"><span class="cr-val" style="color:var(--rose)">${fmtInt(t.removals)}</span><span class="cr-lbl">removed (${fmtInt(t.nukes)} nuked)</span></div>
       <div class="cr-stat"><span class="cr-val" style="color:var(--cyan)">${fmtInt(t.x_posts)}</span><span class="cr-lbl">X links</span></div>

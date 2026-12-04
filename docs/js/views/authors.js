@@ -5,14 +5,14 @@ import { agePill, authorHtml, clockStripHtml, endStateBadge, esc, fmtInt, mountI
 
 const FILTERS = [
   { key: "all", label: "All Users", defaultSort: "volume" },
+  { key: "power", label: "Power Users", defaultSort: "comments" },
   { key: "mods", label: "Moderators (24)", defaultSort: "comments" },
   { key: "modpet", label: "Modpets", defaultSort: "stickies" },
+  { key: "shadow", label: "Shadow", defaultSort: "comments" },
   { key: "manip", label: "Manipulators", defaultSort: "vote_score" },
   { key: "bots_shills", label: "Bots & Shills", defaultSort: "bot_score" },
-  { key: "trolls", label: "Trolls", defaultSort: "rem_score" },
-  { key: "shadow", label: "Shadow", defaultSort: "comments" },
   { key: "burner", label: "Burners", defaultSort: "burner_rank" },
-  { key: "power", label: "Power Users", defaultSort: "comments" },
+  { key: "trolls", label: "Trolls", defaultSort: "rem_score" },
 ];
 
 const SORTERS = {
@@ -200,11 +200,12 @@ export function createAuthorsView(ctx, nav) {
   function render(el) {
     container = el;
     const allUsers = ctx.authorTable || [];
+    const totalSeen = ctx.manifest.totals.unique_authors || allUsers.length;
     el.innerHTML = `
       <div class="view-header">
         <div>
           <h1 class="view-title">User Directory</h1>
-          <div class="view-sub">${fmtInt(allUsers.length)} profiled users · instant filtering across all taxonomies &amp; statuses · click any column header to sort.</div>
+          <div class="view-sub">${fmtInt(allUsers.length)} profiled users (≥25 comments or ≥4 posts) out of ${fmtInt(totalSeen)} total unique users seen · click any column header to sort.</div>
         </div>
         <input id="authorSearchInput" class="input" type="search" placeholder="Search username…" value="${esc(state.query)}" />
       </div>
