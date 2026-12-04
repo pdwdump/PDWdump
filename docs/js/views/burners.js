@@ -1,4 +1,5 @@
-// Burners & Walkaways: 2-Chart Visual Dashboard (Departures + Ban % Overlay & Lifespan vs Intensity Bubble Map) + Endless Scroll
+// Burners & Walkaways: Asymmetric Visual Dashboard (Tall Square Bubble Map + Departures/Ban% Chart) + Endless Scroll
+// Outcome filter tabs appear strictly underneath the infographics (not duplicated in the sidebar).
 
 import { agePill, authorHtml, endStateBadge, esc, fmtInt, mountInfiniteList, weekStripHtml } from "../api.js";
 import { renderChart } from "../charts.js";
@@ -19,9 +20,9 @@ export function createBurnersView(ctx, nav) {
     query: "",
   };
   let container = null;
-  function getSubtabs() {
-    return OUTCOME_FILTERS.map((f) => ({ key: f.key, label: f.label }));
-  }
+
+  // Keep sub-tabs strictly underneath the infographics rather than in the sidebar
+  function getSubtabs() { return []; }
   function getActiveSubtab() { return state.outcome; }
   function setSubtab(key) { state.outcome = key; if (container) render(container); }
 
@@ -40,47 +41,51 @@ export function createBurnersView(ctx, nav) {
         </div>
       </div>
 
-      <div class="grid-4" style="margin-bottom:14px">
-        <div class="kpi-tile">
-          <div class="kpi-label">Confirmed Banned / Wiped</div>
-          <div class="kpi-val" style="color:var(--rose)">${fmtInt(ec.banned || 0)}</div>
-          <div class="kpi-note">final comments wiped by nuke/mod/del</div>
-        </div>
-        <div class="kpi-tile">
-          <div class="kpi-label">Auto-Muzzled (Filtered)</div>
-          <div class="kpi-val" style="color:var(--orange)">${fmtInt(ec.muzzled || 0)}</div>
-          <div class="kpi-note">final comments stuck in communityFilter</div>
-        </div>
-        <div class="kpi-tile">
-          <div class="kpi-label">Silent Walkaways</div>
-          <div class="kpi-val">${fmtInt(ec.silent || 0)}</div>
-          <div class="kpi-note">dark ≥10d with clean unbanned tail</div>
-        </div>
-        <div class="kpi-tile">
-          <div class="kpi-label">Still Active Profiled</div>
-          <div class="kpi-val" style="color:var(--emerald)">${fmtInt(ec.active || 0)}</div>
-          <div class="kpi-note">seen within last 10 days</div>
-        </div>
-      </div>
-
-      <div class="grid-2" style="margin-bottom:14px">
-        <div class="card">
-          <div class="card-head">
-            <div>
-              <div class="card-title">Weekly Departures &amp; Ban Wave Share (%)</div>
-              <div class="card-sub">Stacked departures by outcome with amber dashed Ban+Muzzle % overlay</div>
+      <!-- Asymmetric Forensic Dashboard Top: KPIs + Weekly Ban Wave left, Tall Square Bubble Map right -->
+      <div class="burners-dash-grid">
+        <div class="burners-left-col">
+          <div class="grid-2">
+            <div class="kpi-tile">
+              <div class="kpi-label">Confirmed Banned / Wiped</div>
+              <div class="kpi-val" style="color:var(--rose)">${fmtInt(ec.banned || 0)}</div>
+              <div class="kpi-note">final comments wiped by nuke/mod/del</div>
+            </div>
+            <div class="kpi-tile">
+              <div class="kpi-label">Auto-Muzzled (Filtered)</div>
+              <div class="kpi-val" style="color:var(--orange)">${fmtInt(ec.muzzled || 0)}</div>
+              <div class="kpi-note">final comments stuck in communityFilter</div>
+            </div>
+            <div class="kpi-tile">
+              <div class="kpi-label">Silent Walkaways</div>
+              <div class="kpi-val">${fmtInt(ec.silent || 0)}</div>
+              <div class="kpi-note">dark ≥10d with clean unbanned tail</div>
+            </div>
+            <div class="kpi-tile">
+              <div class="kpi-label">Still Active Profiled</div>
+              <div class="kpi-val" style="color:var(--emerald)">${fmtInt(ec.active || 0)}</div>
+              <div class="kpi-note">seen within last 10 days</div>
             </div>
           </div>
-          <div class="chart-box-sm"><canvas id="brnOutcomeChart"></canvas></div>
+
+          <div class="card" style="flex:1;display:flex;flex-direction:column">
+            <div class="card-head">
+              <div>
+                <div class="card-title">Weekly Departures &amp; Ban Wave Share (%)</div>
+                <div class="card-sub">Stacked outcomes with amber dashed Ban+Muzzle % overlay</div>
+              </div>
+            </div>
+            <div class="chart-box-sm" style="flex:1;min-height:210px"><canvas id="brnOutcomeChart"></canvas></div>
+          </div>
         </div>
-        <div class="card">
+
+        <div class="card burners-bubble-card">
           <div class="card-head">
             <div>
               <div class="card-title">Lifespan vs Output Intensity (Click Any Dot)</div>
-              <div class="card-sub">Short-lived high-intensity burners cluster top-left; bubble size = total actions</div>
+              <div class="card-sub">Short-lived high-intensity burners cluster top-left; bubble area = total posts + comments</div>
             </div>
           </div>
-          <div class="chart-box-sm"><canvas id="brnBubbleChart"></canvas></div>
+          <div class="burners-bubble-box"><canvas id="brnBubbleChart"></canvas></div>
         </div>
       </div>
 
@@ -157,14 +162,14 @@ export function createBurnersView(ctx, nav) {
       },
     });
 
-    // Chart 2: Interactive Lifespan vs Actions/Day bubble chart
+    // Chart 2: Large Square Interactive Lifespan vs Actions/Day bubble chart
     const mkBubbles = (st) =>
       candidates
         .filter((a) => a.end_state === st)
-        .slice(0, 60)
+        .slice(0, 80)
         .map((a) => {
           const tot = a.posts + a.comments;
-          const r = Math.max(3.5, Math.min(13, Math.log10(Math.max(10, tot)) * 3.2));
+          const r = Math.max(4, Math.min(16, Math.log10(Math.max(10, tot)) * 3.8));
           return { x: a.active_days || 1, y: Math.min(120, a.actions_per_day || 0), r, author: a.author, tot };
         });
 
@@ -188,7 +193,7 @@ export function createBurnersView(ctx, nav) {
           if (pt?.author) openAuthorDrawer(pt.author);
         },
         plugins: {
-          legend: { labels: { color: "#b5c0d2", font: { family: "'IBM Plex Mono', monospace", size: 10.5 }, boxWidth: 10 } },
+          legend: { labels: { color: "#b5c0d2", font: { family: "'IBM Plex Mono', monospace", size: 11 }, boxWidth: 11 } },
           tooltip: {
             callbacks: {
               label: (c) => {
@@ -199,8 +204,8 @@ export function createBurnersView(ctx, nav) {
           },
         },
         scales: {
-          x: { title: { display: true, text: "Active Days", color: "#79879e", font: { size: 10 } }, grid: { color: "rgba(35,45,63,0.5)" }, ticks: { color: "#79879e", font: { family: "'IBM Plex Mono', monospace", size: 10 } } },
-          y: { title: { display: true, text: "Actions / Active Day", color: "#79879e", font: { size: 10 } }, grid: { color: "rgba(35,45,63,0.5)" }, ticks: { color: "#79879e", font: { family: "'IBM Plex Mono', monospace", size: 10 } } },
+          x: { title: { display: true, text: "Active Days (Lifespan)", color: "#94a3b8", font: { size: 11 } }, grid: { color: "rgba(35,45,63,0.5)" }, ticks: { color: "#79879e", font: { family: "'IBM Plex Mono', monospace", size: 10.5 } } },
+          y: { title: { display: true, text: "Actions / Active Day (Intensity)", color: "#94a3b8", font: { size: 11 } }, grid: { color: "rgba(35,45,63,0.5)" }, ticks: { color: "#79879e", font: { family: "'IBM Plex Mono', monospace", size: 10.5 } } },
         },
       },
     });
@@ -250,7 +255,6 @@ export function createBurnersView(ctx, nav) {
       b.addEventListener("click", () => {
         state.outcome = b.dataset.out;
         el.querySelectorAll("#brnFilterBar .seg-btn").forEach((x) => x.classList.toggle("active", x === b));
-        nav?.syncSubtabs?.();
         draw();
       });
     });

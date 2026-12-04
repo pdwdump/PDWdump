@@ -80,6 +80,7 @@ export async function openAuthorDrawer(authorName) {
   openShell(`
     <span>${esc(prof.author)}</span>
     ${privPill(prof.tier)}
+    ${(prof.tags || []).map((t) => privPill(t)).join(" ")}
     ${endStateBadge(prof.end_state, prof.gone_days)}
     ${prof.joined ? agePill(prof.joined) : ""}
     ${prof.tz ? tzPill(prof.tz) : ""}
@@ -163,16 +164,13 @@ export async function openAuthorDrawer(authorName) {
       <div class="chart-box-sm"><canvas id="drawerCircadian"></canvas></div>
     </div>
 
-    <!-- Auto-loaded All-Time Top Upvoted Comments & Top Posts -->
+    <!-- Auto-loaded Pre-Sharded Top Comments, Removed Comments & Top Posts (~45 KB gz bucket, zero 50MB SQLite downloads!) -->
     <div class="card" style="margin-bottom:12px" id="drawerAuthorTopCard">
-      <div class="mono muted" style="font-size:12px;padding:12px 0;text-align:center">Loading all-time most upvoted comments &amp; posts…</div>
+      <div class="mono muted" style="font-size:12px;padding:12px 0;text-align:center">Loading pre-sharded comment &amp; removal history…</div>
     </div>
-
-    ${sqliteAuthorLoaderHtml(prof.author, months, defaultMonth)}
   `;
 
   renderCircadianChart("drawerCircadian", prof.hours_24);
-  wireSqliteAuthorLoader(prof.author);
 
   // Auto-load pre-indexed top comments & top posts immediately!
   try {
@@ -192,19 +190,21 @@ function renderAuthorTopSection(cardEl, topData) {
     return;
   }
   const topCmts = topData.top_comments || [];
+  const remCmts = topData.removed_comments || [];
   const topPosts = topData.top_posts || [];
   const doms = topData.top_domains || [];
   const xhs = topData.top_x_handles || [];
   const rep = topData.repeat_sample;
 
-  let tab = topCmts.length ? "cmts" : "posts";
+  let tab = topCmts.length ? "cmts" : topPosts.length ? "posts" : "removed";
 
   const draw = () => {
     cardEl.innerHTML = `
       <div class="card-head">
         <div class="seg-bar" id="authorTopTabBar">
-          <button class="seg-btn ${tab === "cmts" ? "active" : ""}" data-t="cmts">Most Upvoted Comments (${topCmts.length})</button>
+          <button class="seg-btn ${tab === "cmts" ? "active" : ""}" data-t="cmts">Top Comments (${topCmts.length})</button>
           <button class="seg-btn ${tab === "posts" ? "active" : ""}" data-t="posts">Top Posts (${topPosts.length})</button>
+          ${remCmts.length ? `<button class="seg-btn ${tab === "removed" ? "active" : ""}" data-t="removed">Removed / Nuked (${remCmts.length})</button>` : ""}
           ${doms.length || xhs.length ? `<button class="seg-btn ${tab === "sources" ? "active" : ""}" data-t="sources">Domains &amp; @X</button>` : ""}
         </div>
       </div>
@@ -253,6 +253,21 @@ function renderAuthorTopSection(cardEl, topData) {
             </tbody>
           </table></div>`
         : `<div class="muted">No posts recorded for this user.</div>`;
+    } else if (tab === "removed") {
+      tb.innerHTML = remCmts.length
+        ? remCmts
+            .map(
+              (c) => `<div class="evidence-item">
+                <div class="evidence-meta">
+                  <span class="sig-pill sig-mod">${esc(c.source)}</span>
+                  <span class="mono muted">score ${c.score} · ${c.day}</span>
+                  <span class="post-link muted" data-post-id="${c.post_id}" data-post-uuid="${esc(c.post_uuid || "")}" data-post-month="${c.month}">on: ${esc(c.post_title || "#" + c.post_id)}</span>
+                </div>
+                ${c.text ? `<div class="evidence-text">${esc(c.text)}</div>` : `<div class="muted" style="font-size:11.5px;font-style:italic">[text blanked by server before scrape]</div>`}
+              </div>`
+            )
+            .join("")
+        : `<div class="muted">No removed comments logged for this user.</div>`;
     } else {
       tb.innerHTML = `<div class="grid-2">
         <div>

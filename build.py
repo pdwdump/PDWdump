@@ -153,12 +153,13 @@ def main() -> None:
 
     # Dedicated small role/view shards so subtabs never download all 6,385 users
     role_shards = {
-        "modpet": [a for a in all_by_vol if a.get("tier") == "modpet"],
-        "shadow": [a for a in all_by_vol if a.get("tier") == "shadow"],
+        "modpet": [a for a in all_by_vol if a.get("tier") == "modpet" or "modpet" in a.get("tags", [])],
+        "shadow": [a for a in all_by_vol if a.get("tier") == "shadow" or "shadow" in a.get("tags", [])],
         "power": [a for a in all_by_vol if a.get("tier") == "power"],
         "bots_shills": [
             a for a in all_by_vol
-            if a.get("tier") in ("bot", "shill")
+            if a.get("tier") in ("bot", "shill", "manip")
+            or any(t in ("bot", "shill", "manip") for t in a.get("tags", []))
             or a.get("bot_score", 0) >= 35
             or a.get("shill_score", 0) >= 25
             or a.get("dup_pct", 0) >= 14
@@ -167,11 +168,13 @@ def main() -> None:
         ],
         "trolls": [
             a for a in all_by_vol
-            if a.get("tier") == "troll" or a.get("rem_score", 0) >= 45 or a.get("removed", 0) >= 20
+            if a.get("tier") == "troll" or "troll" in a.get("tags", []) or a.get("rem_score", 0) >= 45 or a.get("removed", 0) >= 20
         ],
         "burners": [
             a for a in all_by_vol
-            if a.get("burner_score", 0) >= 28
+            if a.get("tier") == "burner"
+            or "burner" in a.get("tags", [])
+            or a.get("burner_score", 0) >= 28
             or (a.get("end_state", "active") != "active" and a.get("posts", 0) + a.get("comments", 0) >= 350)
         ],
     }
@@ -192,8 +195,13 @@ def main() -> None:
     for day, dd in exports["days"].items():
         json_bytes += _write_json(args.out / "days" / f"{day}.json", dd)
 
+    # Clean old 1-char author_top buckets before writing 64 small 2-char buckets
+    at_dir = args.out / "author_top"
+    if at_dir.exists():
+        for old_f in at_dir.glob("?.json"):
+            old_f.unlink()
     for b_id, bucket_data in exports.get("author_top_buckets", {}).items():
-        json_bytes += _write_json(args.out / "author_top" / f"{b_id}.json", bucket_data)
+        json_bytes += _write_json(at_dir / f"{b_id}.json", bucket_data)
 
     shard_bytes = sum(m["size_bytes"] for m in shard_meta)
     total_out = json_bytes + shard_bytes

@@ -1,18 +1,19 @@
-// Comments Hub: Visual Top KPIs + Weekly Comment Volume/Removals Chart + Date-Filterable Endless-Scroll Tabs
+// Comments Hub: Visual Weekly Chart + Top Commenters (sortable), Removals (status-filterable), & Fast Vote-Bombs (with Upvote-Over-Time Graphs)
 
-import { authorHtml, clockStripHtml, endStateBadge, esc, fmtInt, mountInfiniteList, tzPill } from "../api.js";
+import { authorHtml, clockStripHtml, endStateBadge, esc, fmtInt, mountInfiniteList, sparklineCurveSvg, tzPill } from "../api.js";
 import { renderChart } from "../charts.js";
 
 const TABS = [
-  { key: "top", label: "Most Upvoted" },
-  { key: "spikes", label: "Fast Vote-Bombs (≤75m)" },
   { key: "commenters", label: "Top Commenters" },
   { key: "removals", label: "Removals & Age Audit" },
+  { key: "spikes", label: "Fast Vote-Bombs (≤75m)" },
 ];
 
 export function createCommentsView(ctx, nav) {
   const state = {
-    tab: "top",
+    tab: "commenters", // commenters | removals | spikes
+    cmtSort: "comments", // comments | cmts_per_day
+    remStatus: "all", // all | active | banned | inactive
     query: "",
   };
   let container = null;
@@ -23,7 +24,6 @@ export function createCommentsView(ctx, nav) {
 
   function render(el) {
     container = el;
-    const hub = ctx.manifest.comments_hub || { top_comments: [] };
     const r = ctx.manifest.radar || {};
     const t = ctx.manifest.totals;
     const days = (ctx.manifest.calendar || []).filter((d) => ctx.inSpan(d.day));
@@ -32,29 +32,28 @@ export function createCommentsView(ctx, nav) {
     const spanCmts = days.reduce((s, d) => s + d.comments, 0);
     const spanRems = days.reduce((s, d) => s + d.removals, 0);
     const spanNukes = days.reduce((s, d) => s + d.nukes, 0);
-    const spanTop = (hub.top_comments || []).filter((c) => ctx.inSpan(c.day));
-    const topCmt = spanTop[0];
+    const spanSpikes = (r.fast_comment_spikes || []).filter((sp) => ctx.inSpan(sp.day));
 
     el.innerHTML = `
       <div class="view-header">
         <div>
           <h1 class="view-title">Top &amp; Viral Comments</h1>
-          <div class="view-sub">Scrollable, date-filterable comments (${ctx.span.from} → ${ctx.span.to}), fast vote-bombs, top commenters, and removal patterns.</div>
+          <div class="view-sub">Top commenters, moderation removal patterns, and fast vote-bombs with upvote-over-time curves (${ctx.span.from} → ${ctx.span.to}).</div>
         </div>
         <input id="cmtsHubSearch" class="input" type="search" placeholder="Filter text or user…" value="${esc(state.query)}" />
       </div>
 
       <div class="grid-4" style="margin-bottom:14px">
-        <div class="kpi-tile"><div class="kpi-label">Span Comments</div><div class="kpi-val">${fmtInt(spanCmts)}</div><div class="kpi-note">${days.length}d selected</div></div>
-        <div class="kpi-tile"><div class="kpi-label">Top Comment Score</div><div class="kpi-val" style="color:var(--emerald)">+${topCmt ? fmtInt(topCmt.score) : "—"}</div><div class="kpi-note">${topCmt ? esc(topCmt.author) : ""}</div></div>
-        <div class="kpi-tile"><div class="kpi-label">Fast Vote-Bombs (≤75m)</div><div class="kpi-val" style="color:var(--violet)">${fmtInt(t.vote_spikes)}</div><div class="kpi-note">single-cycle ≥+30 pt jumps</div></div>
-        <div class="kpi-tile"><div class="kpi-label">Span Removals / Nukes</div><div class="kpi-val" style="color:var(--rose)">${fmtInt(spanRems)}</div><div class="kpi-note">${fmtInt(spanNukes)} nuked (${((100 * spanRems) / Math.max(1, spanCmts)).toFixed(2)}%)</div></div>
+        <div class="kpi-tile"><div class="kpi-label">Span Comments</div><div class="kpi-val">${fmtInt(spanCmts)}</div><div class="kpi-note">${days.length}d selected · ${fmtInt(t.cmt_authors)} commenters all-time</div></div>
+        <div class="kpi-tile"><div class="kpi-label">Span Removals</div><div class="kpi-val" style="color:var(--rose)">${fmtInt(spanRems)}</div><div class="kpi-note">${((100 * spanRems) / Math.max(1, spanCmts)).toFixed(2)}% of span comments</div></div>
+        <div class="kpi-tile"><div class="kpi-label">Span Nukes</div><div class="kpi-val" style="color:var(--rose)">${fmtInt(spanNukes)}</div><div class="kpi-note">thread/user wipe actions</div></div>
+        <div class="kpi-tile"><div class="kpi-label">Fast Vote-Bombs (≤75m)</div><div class="kpi-val" style="color:var(--violet)">${fmtInt(spanSpikes.length)}</div><div class="kpi-note">single-cycle ≥+30 pt jumps</div></div>
       </div>
 
       <div class="card" style="margin-bottom:14px">
         <div class="card-head">
           <div>
-            <div class="card-title">Weekly Comment Volume &amp; Removals</div>
+            <div class="card-title">Weekly Comment Volume, Removals &amp; Nukes</div>
             <div class="card-sub">Full-week comment totals alongside weekly removal &amp; nuke counts</div>
           </div>
         </div>
@@ -129,52 +128,7 @@ export function createCommentsView(ctx, nav) {
       const statusEl = el.querySelector("#cmtsHubStatus");
       const q = state.query.trim().toLowerCase();
 
-      if (state.tab === "top") {
-        const list = spanTop.filter(
-          (c) => !q || (c.text || "").toLowerCase().includes(q) || (c.author || "").toLowerCase().includes(q) || (c.post_title || "").toLowerCase().includes(q)
-        );
-        b.innerHTML = `<div id="cmtsList"></div><div id="cmtsSentinel" class="scroll-sentinel">Loading more comments…</div>`;
-        mountInfiniteList({
-          targetEl: b.querySelector("#cmtsList"),
-          sentinelEl: b.querySelector("#cmtsSentinel"),
-          statusEl,
-          items: list,
-          pageSize: 35,
-          emptyHtml: '<div class="muted" style="padding:14px">No matching comments in selected date range.</div>',
-          renderItem: (c) => `<div class="evidence-item">
-            <div class="evidence-meta">
-              <span class="sig-pill sig-ok">+${fmtInt(c.score)} pts</span>
-              ${authorHtml(c.author, c.tier)}
-              ${c.is_sticky_post ? '<span class="sig-pill sig-power">sticky thread</span>' : ""}
-              <span class="mono muted">${c.day}</span>
-              <span class="post-link muted" data-post-id="${c.post_id}" data-post-uuid="${esc(c.post_uuid || "")}" data-post-month="${c.month}">on: ${esc(c.post_title || "#" + c.post_id)}</span>
-            </div>
-            <div class="evidence-text">${esc(c.text)}</div>
-          </div>`,
-        });
-      } else if (state.tab === "spikes") {
-        const list = (r.fast_comment_spikes || []).filter(
-          (sp) => ctx.inSpan(sp.day) && (!q || (sp.snippet || "").toLowerCase().includes(q) || (sp.author || "").toLowerCase().includes(q))
-        );
-        b.innerHTML = `<div id="spikesList"></div><div id="spikesSentinel" class="scroll-sentinel">Loading more vote-bombs…</div>`;
-        mountInfiniteList({
-          targetEl: b.querySelector("#spikesList"),
-          sentinelEl: b.querySelector("#spikesSentinel"),
-          statusEl,
-          items: list,
-          pageSize: 35,
-          emptyHtml: '<div class="muted" style="padding:14px">No matching vote-bombs in selected date range.</div>',
-          renderItem: (sp) => `<div class="evidence-item">
-            <div class="evidence-meta">
-              ${authorHtml(sp.author, sp.tier)}
-              <span class="sig-pill sig-vote">+${sp.delta_score} pts in ${sp.dt_min}m (${sp.vel_hr}/hr)</span>
-              <span class="mono muted">${sp.score_before} → ${sp.score_after} · ${sp.day}</span>
-              <span class="post-link muted" data-post-id="${sp.post_id}" data-post-uuid="${esc(sp.post_uuid || "")}" data-post-month="${sp.month}">on: ${esc(sp.post_title)}</span>
-            </div>
-            ${sp.snippet ? `<div class="evidence-text">${esc(sp.snippet)}</div>` : ""}
-          </div>`,
-        });
-      } else if (state.tab === "commenters") {
+      if (state.tab === "commenters") {
         if (!ctx.authorPages.has(0)) {
           b.innerHTML = `<div class="muted mono" style="padding:16px">Loading top commenters…</div>`;
           await ctx.ensureAuthorPage(0);
@@ -182,11 +136,45 @@ export function createCommentsView(ctx, nav) {
         }
         const list = (ctx.authorPages.get(0) || [])
           .filter((a) => (!q || a.author.toLowerCase().includes(q)) && (ctx.isFullSpan() || (a.last_day >= ctx.span.from && a.first_day <= ctx.span.to)))
-          .sort((a, b) => b.comments - a.comments);
-        b.innerHTML = `<div class="table-wrap"><table class="data">
-          <thead><tr><th>User</th><th>Status</th><th class="num">Comments ↓</th><th class="num">Cmts/Day</th><th class="num">Total Karma</th><th class="num">Avg Score</th><th class="num">Threads</th><th>24h Clock</th><th>Est. TZ</th></tr></thead>
-          <tbody id="topCmtTbody"></tbody>
-        </table></div><div id="topCmtSentinel" class="scroll-sentinel">Loading more commenters…</div>`;
+          .sort((a, c) =>
+            state.cmtSort === "cmts_per_day"
+              ? c.cmts_per_day - a.cmts_per_day || c.comments - a.comments
+              : c.comments - a.comments
+          );
+
+        b.innerHTML = `
+          <div style="display:flex;justify-content:flex-end;margin-bottom:8px">
+            <div class="seg-bar" id="cmtSortBar">
+              <button class="seg-btn ${state.cmtSort === "comments" ? "active" : ""}" data-cs="comments">Sort: Total Comments ↓</button>
+              <button class="seg-btn ${state.cmtSort === "cmts_per_day" ? "active" : ""}" data-cs="cmts_per_day">Sort: Cmts / Active Day ↓</button>
+            </div>
+          </div>
+          <div class="table-wrap"><table class="data">
+            <thead>
+              <tr>
+                <th>User</th>
+                <th>Status</th>
+                <th class="num sortable" data-cs="comments">Comments${state.cmtSort === "comments" ? " ↓" : ""}</th>
+                <th class="num sortable" data-cs="cmts_per_day">Cmts/Day${state.cmtSort === "cmts_per_day" ? " ↓" : ""}</th>
+                <th class="num">Total Karma</th>
+                <th class="num">Avg Score</th>
+                <th class="num">Threads</th>
+                <th>24h Clock</th>
+                <th>Est. TZ</th>
+              </tr>
+            </thead>
+            <tbody id="topCmtTbody"></tbody>
+          </table></div>
+          <div id="topCmtSentinel" class="scroll-sentinel">Loading more commenters…</div>
+        `;
+
+        b.querySelectorAll("[data-cs]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            state.cmtSort = btn.dataset.cs;
+            draw();
+          });
+        });
+
         mountInfiniteList({
           targetEl: b.querySelector("#topCmtTbody"),
           sentinelEl: b.querySelector("#topCmtSentinel"),
@@ -197,7 +185,7 @@ export function createCommentsView(ctx, nav) {
             <td>${authorHtml(a.author, a.tier, a)}</td>
             <td>${endStateBadge(a.end_state, a.gone_days)}</td>
             <td class="num">${fmtInt(a.comments)}</td>
-            <td class="num">${a.cmts_per_day}</td>
+            <td class="num">${a.cmts_per_day >= 25 ? `<span class="sig-pill sig-power">${a.cmts_per_day}</span>` : a.cmts_per_day}</td>
             <td class="num">${fmtInt(a.karma)}</td>
             <td class="num">${a.avg_cmt_score}</td>
             <td class="num">${fmtInt(a.threads)}</td>
@@ -205,16 +193,31 @@ export function createCommentsView(ctx, nav) {
             <td>${tzPill(a.tz)}</td>
           </tr>`,
         });
-      } else {
+      } else if (state.tab === "removals") {
         if (!ctx.roleAuthors.trolls) {
           b.innerHTML = `<div class="muted mono" style="padding:16px">Loading removal profiles…</div>`;
           await ctx.ensureAuthorRole("trolls");
           if (state.tab !== "removals") return;
         }
         const maxRemSrc = Math.max(1, ...Object.values(r.removal_sources || {}));
-        const remTargets = (ctx.roleAuthors.trolls || [])
-          .filter((a) => a.removed >= 15 && (!q || a.author.toLowerCase().includes(q)) && (ctx.isFullSpan() || (a.last_day >= ctx.span.from && a.first_day <= ctx.span.to)))
-          .sort((a, b) => b.removed - a.removed);
+        const baseTargets = (ctx.roleAuthors.trolls || [])
+          .filter((a) => a.removed >= 15 && (!q || a.author.toLowerCase().includes(q)) && (ctx.isFullSpan() || (a.last_day >= ctx.span.from && a.first_day <= ctx.span.to)));
+
+        const stCounts = {
+          all: baseTargets.length,
+          active: baseTargets.filter((a) => a.end_state === "active").length,
+          banned: baseTargets.filter((a) => a.end_state === "banned").length,
+          inactive: baseTargets.filter((a) => a.end_state === "silent" || a.end_state === "muzzled").length,
+        };
+        const remTargets = baseTargets
+          .filter((a) => {
+            if (state.remStatus === "all") return true;
+            if (state.remStatus === "active") return a.end_state === "active";
+            if (state.remStatus === "banned") return a.end_state === "banned";
+            return a.end_state === "silent" || a.end_state === "muzzled";
+          })
+          .sort((a, c) => c.removed - a.removed);
+
         b.innerHTML = `
           <div class="grid-2" style="margin-bottom:16px">
             <div>
@@ -243,13 +246,34 @@ export function createCommentsView(ctx, nav) {
             </div>
           </div>
 
-          <div class="kpi-label" style="margin-bottom:6px">Most Frequently Removed Commenters</div>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+            <div class="kpi-label">Most Frequently Removed Commenters</div>
+            <div class="seg-bar" id="remStatusBar">
+              ${[
+                ["all", `All (${stCounts.all})`],
+                ["active", `Active (${stCounts.active})`],
+                ["banned", `Banned (${stCounts.banned})`],
+                ["inactive", `Inactive (${stCounts.inactive})`],
+              ]
+                .map(([k, lbl]) => `<button class="seg-btn ${k === state.remStatus ? "active" : ""}" data-rs="${k}">${lbl}</button>`)
+                .join("")}
+            </div>
+          </div>
+
           <div class="table-wrap"><table class="data">
             <thead><tr><th>User</th><th>Status</th><th class="num">Removed ↓</th><th class="num">Nuked</th><th class="num">Filtered</th><th class="num">Rem %</th><th class="num">Total Cmts</th></tr></thead>
             <tbody id="remTbody"></tbody>
           </table></div>
           <div id="remSentinel" class="scroll-sentinel">Loading more…</div>
         `;
+
+        b.querySelectorAll("#remStatusBar .seg-btn").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            state.remStatus = btn.dataset.rs;
+            draw();
+          });
+        });
+
         mountInfiniteList({
           targetEl: b.querySelector("#remTbody"),
           sentinelEl: b.querySelector("#remSentinel"),
@@ -265,6 +289,33 @@ export function createCommentsView(ctx, nav) {
             <td class="num">${a.rem_rate}%</td>
             <td class="num">${fmtInt(a.comments)}</td>
           </tr>`,
+        });
+      } else {
+        const list = spanSpikes.filter(
+          (sp) => !q || (sp.snippet || "").toLowerCase().includes(q) || (sp.author || "").toLowerCase().includes(q)
+        );
+        b.innerHTML = `<div id="spikesList"></div><div id="spikesSentinel" class="scroll-sentinel">Loading more vote-bombs…</div>`;
+        mountInfiniteList({
+          targetEl: b.querySelector("#spikesList"),
+          sentinelEl: b.querySelector("#spikesSentinel"),
+          statusEl,
+          items: list,
+          pageSize: 30,
+          emptyHtml: '<div class="muted" style="padding:14px">No matching vote-bombs in selected date range.</div>',
+          renderItem: (sp) => `<div class="evidence-item">
+            <div class="spike-card-row">
+              <div class="spike-card-main">
+                <div class="evidence-meta">
+                  ${authorHtml(sp.author, sp.tier)}
+                  <span class="sig-pill sig-vote">+${sp.delta_score} pts in ${sp.dt_min}m (${sp.vel_hr} pts/hr)</span>
+                  <span class="mono muted">${sp.score_before} → ${sp.score_after} · ${sp.day}</span>
+                  <span class="post-link muted" data-post-id="${sp.post_id}" data-post-uuid="${esc(sp.post_uuid || "")}" data-post-month="${sp.month}">on: ${esc(sp.post_title)}</span>
+                </div>
+                ${sp.snippet ? `<div class="evidence-text">${esc(sp.snippet)}</div>` : ""}
+              </div>
+              ${sparklineCurveSvg(sp.curve, sp.score_before, sp.score_after, sp.dt_min)}
+            </div>
+          </div>`,
         });
       }
     };

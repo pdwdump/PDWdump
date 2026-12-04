@@ -239,14 +239,16 @@ export function postExternalUrl(uuid) {
 export function privPill(tier) {
   if (!tier || tier === "regular") return "";
   const tips = {
-    mod: "Flagged moderator",
+    mod: "Authoritative moderator",
     admin: "Flagged admin",
     pro: "Pro tier account",
     modpet: "Anointed sticky VIP / assumed mod alt",
+    manip: "Repeat vote-irregularity recipient (multiple silent boosts or flat-discussion jumps)",
     bot: "High-conviction automation / mechanical cadence / copy-paste / link feeder",
-    shill: "Single-domain or single-@X-handle promoter",
-    troll: "Heavy mod-removal / nuke target or banned provocateur",
-    shadow: "Lasting unbanned account getting away with covert boosts, or sudden unbanned walkaway",
+    shill: "Single-domain, single-@X-handle, or obsessive single-topic promoter",
+    troll: "Heavy mod-removal / nuke target or repetitive catchphrase spammer",
+    shadow: "Hyper-velocity young account, rigid work-shift operator, or covert unbanned anomaly",
+    burner: "Short-lived high-intensity account burst",
     power: "Organic high-volume regular contributor",
   };
   return `<span class="pill priv-pill pill-${esc(tier)}" title="${esc(tips[tier] || tier)}">${esc(tier)}</span>`;
@@ -360,8 +362,44 @@ export function mountInfiniteList({ targetEl, sentinelEl, statusEl, items, rende
 }
 
 export function authorHtml(name, tier, prof = null) {
-  const remBadge = prof && prof.tier !== "troll" && prof.rem_score >= 45 ? ` ${manyRemovalsBadge(prof)}` : "";
-  return `<span class="author-link" data-author="${esc(name)}">${esc(name)}</span> ${privPill(tier)}${remBadge}`;
+  const extraPills =
+    prof && Array.isArray(prof.tags) && prof.tags.length
+      ? prof.tags.map((t) => ` ${privPill(t)}`).join("")
+      : "";
+  const remBadge = prof && prof.tier !== "troll" && !(prof.tags || []).includes("troll") && prof.rem_score >= 45 ? ` ${manyRemovalsBadge(prof)}` : "";
+  return `<span class="author-link" data-author="${esc(name)}">${esc(name)}</span> ${privPill(tier)}${extraPills}${remBadge}`;
+}
+
+export function sparklineCurveSvg(curve, scoreBefore, scoreAfter, dtMin) {
+  // Fallback 2-point synthetic curve if snapshot history had only the jump pair
+  const pts = Array.isArray(curve) && curve.length >= 2 ? curve : [[0, scoreBefore || 1], [dtMin || 30, scoreAfter || 30]];
+  const W = 156;
+  const H = 42;
+  const pad = 3;
+  const xs = pts.map((p) => p[0]);
+  const ys = pts.map((p) => p[1]);
+  const minX = Math.min(...xs);
+  const maxX = Math.max(minX + 1, ...xs);
+  const minY = Math.min(0, ...ys);
+  const maxY = Math.max(minY + 1, ...ys);
+
+  const coords = pts.map(([x, y]) => {
+    const px = pad + ((x - minX) / (maxX - minX)) * (W - pad * 2);
+    const py = H - pad - ((y - minY) / (maxY - minY)) * (H - pad * 2);
+    return [px.toFixed(1), py.toFixed(1)];
+  });
+  const lineD = coords.map((c, i) => `${i === 0 ? "M" : "L"}${c[0]},${c[1]}`).join(" ");
+  const areaD = `${lineD} L${coords[coords.length - 1][0]},${H - pad} L${coords[0][0]},${H - pad} Z`;
+  const durH = maxX >= 120 ? `${(maxX / 60).toFixed(1)}h` : `${maxX}m`;
+
+  return `<div class="spike-spark-wrap" title="Comment upvote trajectory over ${durH} (${pts.length} snapshots)">
+    <svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" style="display:block;width:100%;height:42px">
+      <path d="${areaD}" fill="rgba(167, 139, 250, 0.22)" />
+      <path d="${lineD}" fill="none" stroke="#a78bfa" stroke-width="1.8" stroke-linejoin="round" />
+      <circle cx="${coords[coords.length - 1][0]}" cy="${coords[coords.length - 1][1]}" r="2.6" fill="#c4b5fd" />
+    </svg>
+    <div class="spike-spark-lbl"><span>0m: ${ys[0]}</span><span style="color:#c4b5fd">${durH}: ${ys[ys.length - 1]} pts</span></div>
+  </div>`;
 }
 
 export function clockStripHtml(hours24) {

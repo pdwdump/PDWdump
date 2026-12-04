@@ -1,6 +1,6 @@
 // Data-Verified Vote Irregularities: Visual Outlier Plots + Explicit Anomaly Explanations + Endless Scroll
 
-import { authorHtml, esc, fmtInt, mountInfiniteList } from "../api.js";
+import { authorHtml, esc, fmtInt, mountInfiniteList, sparklineCurveSvg } from "../api.js";
 import { renderChart } from "../charts.js";
 
 export function createVotesView(ctx, nav) {
@@ -225,13 +225,18 @@ export function createVotesView(ctx, nav) {
           items: spikes,
           pageSize: 35,
           renderItem: (sp) => `<div class="evidence-item">
-            <div class="evidence-meta">
-              ${authorHtml(sp.author, sp.tier)}
-              <span class="sig-pill sig-vote">+${sp.delta_score} pts in ${sp.dt_min}m (${sp.vel_hr} pts/hr)</span>
-              <span class="mono muted">jumped ${sp.score_before} → ${sp.score_after} · ${sp.day}</span>
-              <span class="post-link muted" data-post-id="${sp.post_id}" data-post-uuid="${esc(sp.post_uuid || "")}" data-post-month="${sp.month}">on: ${esc(sp.post_title)}</span>
+            <div class="spike-card-row">
+              <div class="spike-card-main">
+                <div class="evidence-meta">
+                  ${authorHtml(sp.author, sp.tier)}
+                  <span class="sig-pill sig-vote">+${sp.delta_score} pts in ${sp.dt_min}m (${sp.vel_hr} pts/hr)</span>
+                  <span class="mono muted">jumped ${sp.score_before} → ${sp.score_after} · ${sp.day}</span>
+                  <span class="post-link muted" data-post-id="${sp.post_id}" data-post-uuid="${esc(sp.post_uuid || "")}" data-post-month="${sp.month}">on: ${esc(sp.post_title)}</span>
+                </div>
+                ${sp.snippet ? `<div class="evidence-text">${esc(sp.snippet)}</div>` : ""}
+              </div>
+              ${sparklineCurveSvg(sp.curve, sp.score_before, sp.score_after, sp.dt_min)}
             </div>
-            ${sp.snippet ? `<div class="evidence-text">${esc(sp.snippet)}</div>` : ""}
           </div>`,
         });
       }

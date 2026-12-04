@@ -99,6 +99,21 @@ export function renderHourlyChart(canvasId, hourly) {
           pointRadius: 3,
           yAxisID: "y1",
         },
+        ...(hourly.removals
+          ? [
+              {
+                type: "line",
+                label: "Comment Removals",
+                data: hourly.removals,
+                borderColor: "#fb7185",
+                backgroundColor: "rgba(251, 113, 133, 0.14)",
+                fill: true,
+                tension: 0.25,
+                pointRadius: 2.5,
+                yAxisID: "y1",
+              },
+            ]
+          : []),
       ],
     },
     options: opts,

@@ -198,19 +198,20 @@ export function createDailyView(ctx, nav) {
     const d = await loadDay(state.selectedDay);
     const s = d.summary;
 
+    const bannedToday = d.banned_users || [];
     const tabs = [
       { key: "stickies", label: `Stickies (${d.stickies.length})` },
       { key: "top_comments", label: `Top Comments (${(d.top_comments || []).length})` },
       { key: "anomalies", label: `Vote Anomalies (${d.flagged_posts.length + d.vote_spikes.length})` },
-      { key: "removals", label: `Removals & Nukes (${d.removals.length})` },
+      { key: "removals", label: `Removals & Bans (${d.removals.length} · ${bannedToday.length} users)` },
       { key: "authors", label: `Notable Users (${d.flagged_authors.length})` },
     ];
 
     wrap.innerHTML = `
       <div class="card">
         <div class="card-head">
-          <div class="card-title">24-Hour UTC Activity &amp; Sticky Placements (${esc(d.day)})</div>
-          <div class="mono muted" style="font-size:11.5px">hi-reg baseline: ${s.hi_reg} pts · sticky avg: ${s.sticky_avg} pts</div>
+          <div class="card-title">24-Hour UTC Activity, Stickies &amp; Comment Removals (${esc(d.day)})</div>
+          <div class="mono muted" style="font-size:11.5px">hi-reg: ${s.hi_reg} pts · sticky avg: ${s.sticky_avg} pts · ${fmtInt(s.removals)} cmts rem · <span style="color:var(--rose)">${bannedToday.length} users banned/muzzled</span></div>
         </div>
 
         <div class="chart-box-sm" style="margin-bottom:14px"><canvas id="dayHourlyChart"></canvas></div>
@@ -316,8 +317,30 @@ export function createDailyView(ctx, nav) {
           }
         `;
       } else if (state.dayTab === "removals") {
-        tb.innerHTML = d.removals.length
-          ? d.removals
+        const usersHtml = bannedToday.length
+          ? `<div class="kpi-label" style="margin-bottom:6px;color:var(--rose)">Users Banned / Auto-Muzzled on ${esc(d.day)} (${bannedToday.length})</div>
+             <div class="table-wrap" style="margin-bottom:14px"><table class="data">
+               <thead><tr><th>User</th><th>Outcome</th><th class="num">Posts</th><th class="num">Comments</th><th class="num">Removed</th><th class="num">Nuked</th><th>Age</th></tr></thead>
+               <tbody>
+                 ${bannedToday
+                   .map(
+                     (u) => `<tr>
+                       <td>${authorHtml(u.author, u.tier)}</td>
+                       <td><span class="pill state-${esc(u.end_state)}">${esc(u.end_state)}</span></td>
+                       <td class="num">${fmtInt(u.posts)}</td>
+                       <td class="num">${fmtInt(u.comments)}</td>
+                       <td class="num" style="color:var(--rose)">${fmtInt(u.removed)}</td>
+                       <td class="num">${fmtInt(u.nuked)}</td>
+                       <td class="mono muted">${esc(u.joined || "—")}</td>
+                     </tr>`
+                   )
+                   .join("")}
+               </tbody>
+             </table></div>`
+          : "";
+        const cmtsHtml = d.removals.length
+          ? `<div class="kpi-label" style="margin-bottom:6px">Notable Comment Removals &amp; Nukes (${d.removals.length})</div>` +
+            d.removals
               .map(
                 (r) => `<div class="evidence-item">
                   <div class="evidence-meta">
@@ -332,6 +355,7 @@ export function createDailyView(ctx, nav) {
               )
               .join("")
           : `<div class="muted">No moderator/nuke removals recorded on ${d.day}.</div>`;
+        tb.innerHTML = usersHtml + cmtsHtml;
       } else {
         tb.innerHTML = d.flagged_authors.length
           ? `<div class="table-wrap"><table class="data">

@@ -77,6 +77,7 @@ function hydrateAuthor(a) {
     vote_score: 0,
     shift_pct: 0,
     tz: "",
+    tags: [],
     hours_24: [],
     weekly: [],
     bot_reasons: [],
@@ -391,7 +392,7 @@ async function boot() {
       else if (name === "narratives") await ctx.ensureNarratives();
       else if (name === "domains") await ctx.ensureDomains();
       else if (name === "posts") await ctx.ensurePostsHub();
-      else if (name === "comments") await Promise.all([ctx.ensureCommentsHub(), ctx.ensureOps()]);
+      else if (name === "comments") await Promise.all([ctx.ensureAuthorPage(0), ctx.ensureOps()]);
     }
 
     let switchSeq = 0;
@@ -412,7 +413,7 @@ async function boot() {
         (name === "narratives" && !ctx._loaded.narratives) ||
         (name === "domains" && !ctx._loaded.domains) ||
         (name === "posts" && !ctx._loaded.posts_hub) ||
-        (name === "comments" && (!ctx._loaded.comments_hub || !ctx._loaded.ops));
+        (name === "comments" && (!ctx.authorPages.has(0) || !ctx._loaded.ops));
 
       if (needsFetch) {
         appEl.innerHTML = `<div class="boot-loader"><div class="spinner"></div><div class="mono muted">Loading view shard…</div></div>`;

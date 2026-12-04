@@ -294,7 +294,10 @@ def classify_media_bucket(domain: str, link: str) -> str:
 
 
 def author_bucket_id(author: str) -> str:
-    return hashlib.md5(author.encode("utf-8")).hexdigest()[:1]  # '0'..'f' (16 buckets)
+    h = 5381
+    for ch in author:
+        h = ((h * 33) + ord(ch)) & 0xFFFFFFFF
+    return f"{h & 0x3F:02x}"  # '00'..'3f' (64 small buckets ~45 KB gz each)
 
 
 def _day_str(ms: int) -> str:
@@ -652,6 +655,8 @@ class ForensicAnalyzer:
         day_cmt_score_sum: Counter[str] = Counter()
         day_cmt_authors: dict[str, set[str]] = defaultdict(set)
         day_hours: dict[str, list[int]] = defaultdict(lambda: [0] * 24)
+        day_rem_hours: dict[str, list[int]] = defaultdict(lambda: [0] * 24)
+        a_rem_samples: dict[str, list[tuple]] = defaultdict(list)  # last 12 removed comments per user (min-heap by cms)
         day_removals: Counter[str] = Counter()
         day_nukes: Counter[str] = Counter()
         day_mod_removals: Counter[str] = Counter()
@@ -840,6 +845,7 @@ class ForensicAnalyzer:
             if is_rem:
                 a_removed[author] += 1
                 day_removals[day] += 1
+                day_rem_hours[day][hr] += 1
                 week_removals[week] += 1
                 src_label = rem_src or "unknown"
                 month_removal_sources[month][src_label] += 1
@@ -853,6 +859,14 @@ class ForensicAnalyzer:
                     day_mod_removals[day] += 1
                 elif "filter" in low_src or "spam" in low_src:
                     a_filter_rem[author] += 1
+
+                # Keep up to 12 most recent removed/nuked comments per author for instant sharded User Drawer history
+                rh = a_rem_samples[author]
+                r_item = (cms, cid, pid, src_label, score, _trunc(raw_text, 220) if raw_text else "")
+                if len(rh) < 12:
+                    heapq.heappush(rh, r_item)
+                elif cms > rh[0][0]:
+                    heapq.heapreplace(rh, r_item)
 
                 if src_label in ("moderator", "nuke", "moderatorPending", "nukePending"):
                     lst = day_notable_removals[day]
@@ -907,16 +921,23 @@ class ForensicAnalyzer:
 
         month_cliques: dict[str, Counter[tuple[str, str]]] = defaultdict(Counter)
         global_cliques: Counter[tuple[str, str]] = Counter()
+        clique_dir: Counter[tuple[str, str]] = Counter()
+        clique_threads: dict[tuple[str, str], set[int]] = defaultdict(set)
+        a_sticky_replies_total: Counter[str] = Counter()
         for replier, parent_id, month in sticky_replies:
             parent_info = sticky_cmt_author.get(parent_id)
             if not parent_info:
                 continue
-            target = parent_info[0]
+            target, pid_st = parent_info
             if target == replier or replier == "[unknown]" or target == "[unknown]":
                 continue
             pair = (replier, target) if replier < target else (target, replier)
             month_cliques[month][pair] += 1
             global_cliques[pair] += 1
+            clique_dir[(replier, target)] += 1
+            clique_threads[pair].add(pid_st)
+            a_sticky_replies_total[replier] += 1
+            a_sticky_replies_total[target] += 1
 
         # Stage 4: Fast comment vote-bombs (<=75m)
         print("  [4/6] Detecting fast comment vote-bombs (<=75m window)...")
@@ -977,6 +998,26 @@ class ForensicAnalyzer:
             if p:
                 self.flagged_post_ids_by_month[p["month"]].add(pid)
 
+        # Fetch upvote-over-time curves for the top 250 fast comment vote-bombs
+        top_spike_cids = list({sp["comment_id"] for sp in self.comment_spikes[:250]})
+        if top_spike_cids:
+            qmarks = ",".join("?" for _ in top_spike_cids)
+            snap_map: dict[int, list[tuple[int, int]]] = defaultdict(list)
+            for cid_s, oms_s, sc_s in self.conn.execute(
+                f"SELECT comment_id, observed_ms, score FROM comment_snapshots WHERE comment_id IN ({qmarks}) ORDER BY comment_id, observed_ms",
+                top_spike_cids,
+            ):
+                snap_map[cid_s].append((oms_s, sc_s))
+            for sp in self.comment_spikes[:250]:
+                pts = snap_map.get(sp["comment_id"])
+                if pts and len(pts) >= 2:
+                    t_base = pts[0][0]
+                    # Downsample to at most 18 points preserving endpoints and jump
+                    if len(pts) > 18:
+                        step = (len(pts) - 1) / 17.0
+                        pts = [pts[int(round(i * step))] for i in range(18)]
+                    sp["curve"] = [[int(round((oms - t_base) / 60_000.0)), sc] for oms, sc in pts]
+
         return {
             "a_cmts": a_cmts,
             "a_karma": a_karma,
@@ -1004,6 +1045,11 @@ class ForensicAnalyzer:
             "day_cmt_score_sum": day_cmt_score_sum,
             "day_cmt_authors": day_cmt_authors,
             "day_hours": day_hours,
+            "day_rem_hours": day_rem_hours,
+            "a_rem_samples": a_rem_samples,
+            "clique_dir": clique_dir,
+            "clique_threads": clique_threads,
+            "a_sticky_replies_total": a_sticky_replies_total,
             "day_removals": day_removals,
             "day_nukes": day_nukes,
             "day_mod_removals": day_mod_removals,
@@ -1247,21 +1293,36 @@ class ForensicAnalyzer:
                     shill_score = min(100, shill_score + 15)
                     shill_reasons.append(f"minimal discussion ({cmts_n} cmts vs {posts_n} posts)")
 
-            # Topic-obsessed shill check (exclude generic "Trump / GEOTUS" & "Democrats" since it's a Trump forum)
+            # Topic-obsessed shill & catchphrase troll check (relative lift over corpus baseline!)
+            # Specific topics: >=20 hits, >=10% of comments, AND >=10x site-wide baseline rate (catches 'civil war' / 'Israel' / 'Russia' shills)
+            # Generic topics (Trump/GEOTUS, MAGA, Democrats): >=50 hits AND >=55% of comments (catches obsessive catchphrase trolls like 94% 'geotus')
+            is_catchphrase_troll = False
             a_top_t = cdata["author_topics"].get(a)
             if a_top_t and cmts_n >= 60:
+                tot_corpus_items = max(1, sum(cdata["week_text_items"].values()))
                 GENERIC_TOPICS = {"Trump / GEOTUS", "Democrats", "Winning / Based", "MAGA / America First", "Leftists / Commies"}
-                spec_topics = [(tn, cnt) for tn, cnt in a_top_t.items() if tn not in GENERIC_TOPICS]
-                if spec_topics:
-                    spec_topics.sort(key=lambda x: x[1], reverse=True)
-                    t_name, t_cnt = spec_topics[0]
-                    t_share = t_cnt / cmts_n
-                    if t_cnt >= 25 and t_share >= 0.16:
-                        sc_t = min(100, int(t_share * 190 + min(28, t_cnt / 12)))
-                        if sc_t > shill_score:
-                            shill_score = sc_t
-                            shill_target = f"Topic: {t_name}"
-                        shill_reasons.append(f"topic obsession: '{t_name}' in {t_cnt}/{cmts_n} cmts ({int(round(t_share*100))}%)")
+                best_spec = None
+                for tn, cnt in a_top_t.items():
+                    t_share = cnt / cmts_n
+                    base_rate = max(0.0005, sum(cdata["term_weekly"].get(tn, Counter()).values()) / tot_corpus_items)
+                    rel_lift = t_share / base_rate
+                    if tn in GENERIC_TOPICS:
+                        if cnt >= 50 and t_share >= 0.55:
+                            is_catchphrase_troll = True
+                            rem_reasons.append(f"obsessive catchphrase: '{tn}' in {cnt}/{cmts_n} cmts ({int(round(t_share*100))}%)")
+                    else:
+                        if cnt >= 20 and t_share >= 0.10 and rel_lift >= 10.0:
+                            sc_t = min(100, int(t_share * 220 + min(30, rel_lift * 0.4) + min(22, cnt / 10)))
+                            if best_spec is None or sc_t > best_spec[0]:
+                                best_spec = (sc_t, tn, cnt, t_share, rel_lift)
+                if best_spec is not None:
+                    sc_t, t_name, t_cnt, t_share, rel_lift = best_spec
+                    if sc_t > shill_score:
+                        shill_score = sc_t
+                        shill_target = f"Topic: {t_name}"
+                    shill_reasons.append(
+                        f"topic obsession: '{t_name}' in {t_cnt}/{cmts_n} cmts ({int(round(t_share*100))}% · {rel_lift:.0f}× site norm)"
+                    )
 
             # Timezone guess, 10h shift concentration, and average comment length (pithiness)
             tz_label, _ = _guess_timezone(hrs, entropy, max_sleep_gap)
@@ -1411,71 +1472,87 @@ class ForensicAnalyzer:
                 vote_reasons.append("1 fast comment vote-bomb (≤75m)")
             vote_score = min(100, vote_score)
 
-            # --- Nuanced Primary Tier Assignment ---
-            # Precedence: mod > admin > modpet > bot > shill > troll > shadow > pro > power > regular
-            # (pro is a paid subscription; it should not mask modpet/bot/shill/troll!)
+            # --- Nuanced Primary Tier + Multi-Tag Assignment ---
+            # Evaluate each independent signal cleanly so accounts with 2+ strong signals get multiple badges!
+            # 'power' is strictly reserved for mostly organic high-volume contributors (no manip/bot/shill/troll/shadow/burner).
+            is_modpet = (stickies_n >= 120 and costicky >= 3) or (stickies_n >= 15 and sticky_pct >= 30.0)
+            is_bot = bot_score >= 54
+            is_shill = shill_score >= 55
+            is_manip = (sb_n + fj_n) >= 5 or vote_score >= 55
+            is_troll = (
+                is_catchphrase_troll
+                or (end_state == "banned" and (rem_n >= 20 or nuke_n >= 12))
+                or (rem_score >= 68 and stickies_n < 5)
+            )
+            is_burner = burner_score >= 55
+
             shadow_reasons: list[str] = []
+            is_shadow = False
+            if is_young_account and (cmts_n >= 2500 or (cmts_per_day >= 25.0 and cmts_n >= 1500)):
+                is_shadow = True
+                shadow_reasons.append(f"hyper-velocity young account ({joined} old, {cmts_n:,} cmts · {cmts_per_day}/day)")
+            if shift_pct >= 92.0 and total_actions >= 500 and (stickies_n >= 40 or (avg_cmt_len is not None and avg_cmt_len <= 70 and cmts_n >= 500)):
+                is_shadow = True
+                pith = f", pithy {avg_cmt_len}c avg" if (avg_cmt_len is not None and avg_cmt_len <= 75) else ""
+                shadow_reasons.append(f"rigid 10h shift ({shift_pct}% in {shift_start_h:02d}–{(shift_start_h+10)%24:02d} UTC, {stickies_n} stickies{pith})")
+            if end_state == "active":
+                if bot_score >= 45 and stickies_n >= 6 and rem_rate < 4.0:
+                    is_shadow = True
+                    shadow_reasons.append(f"24/7 cadence ({bot_score}) + {stickies_n} stickies with {rem_rate}% removals")
+                elif stickies_n >= 15 and (lift_med or 0) >= 3.1 and rem_rate < 3.0:
+                    is_shadow = True
+                    shadow_reasons.append(f"unbadged {lift_med}x sticky boost across {stickies_n} stickies")
+            elif (
+                end_state == "silent"
+                and actions_per_day >= 18.0
+                and total_actions >= 250
+                and lifespan_days <= 110
+                and rem_rate < 3.0
+                and gone_days >= 18
+            ):
+                is_shadow = True
+                shadow_reasons.append(f"campaign-pace account ({actions_per_day}/day, {total_actions:,} total) went silent {gone_days}d ago unbanned")
+
+            # Primary tier precedence
             if a in self.api_mods:
                 tier = "mod"
             elif a in self.api_admins:
                 tier = "admin"
-            elif (
-                (stickies_n >= 120 and costicky >= 3)
-                or (stickies_n >= 15 and sticky_pct >= 30.0)
-            ):
+            elif is_modpet:
                 tier = "modpet"
-            elif bot_score >= 54:
+            elif is_bot:
                 tier = "bot"
-            elif shill_score >= 55:
+            elif is_shill:
                 tier = "shill"
-            elif (
-                (end_state == "banned" and (rem_n >= 20 or nuke_n >= 12))
-                or (rem_score >= 68 and stickies_n < 5)
-            ):
+            elif is_manip:
+                tier = "manip"
+            elif is_troll:
                 tier = "troll"
+            elif is_shadow:
+                tier = "shadow"
+            elif is_burner:
+                tier = "burner"
+            elif a in self.api_pros:
+                tier = "pro"
+            elif posts_n >= 100 or cmts_n >= 1500 or stickies_n >= 10:
+                tier = "power"
             else:
-                # 'shadow' = razor-sharp covert/suspicious anomalies:
-                # 1) Hyper-velocity young accounts (<1y old with >=2,500 comments or >=25 cmts/day — e.g. Secession2030, RedStoneDeepState, DefiancetillDeath)
-                # 2) Rigid work-shift + high-sticky / pithy operator (e.g. Eruditio: >=92% in 10h window + >=50 stickies)
-                # 3) Active unbadged accounts repeatedly getting covert silent/flat vote boosts (>=7) or extreme >=3.1x sticky boost
-                # 4) Campaign-pace accounts (>=18/day) that abruptly went silent with 0 ban signature
-                is_shadow = False
-                if is_young_account and (cmts_n >= 2500 or (cmts_per_day >= 25.0 and cmts_n >= 1500)):
-                    is_shadow = True
-                    shadow_reasons.append(f"hyper-velocity young account ({joined} old, {cmts_n:,} cmts · {cmts_per_day}/day)")
-                if shift_pct >= 92.0 and total_actions >= 500 and (stickies_n >= 40 or (avg_cmt_len is not None and avg_cmt_len <= 70 and cmts_n >= 500)):
-                    is_shadow = True
-                    pith = f", pithy {avg_cmt_len}c avg" if (avg_cmt_len is not None and avg_cmt_len <= 75) else ""
-                    shadow_reasons.append(f"rigid 10h shift ({shift_pct}% in {shift_start_h:02d}–{(shift_start_h+10)%24:02d} UTC, {stickies_n} stickies{pith})")
-                if end_state == "active":
-                    if (sb_n + fj_n) >= 7 and stickies_n < 15:
-                        is_shadow = True
-                        shadow_reasons.append(f"getting away with {sb_n + fj_n} unflagged silent/flat vote boosts")
-                    elif bot_score >= 45 and stickies_n >= 6 and rem_rate < 4.0:
-                        is_shadow = True
-                        shadow_reasons.append(f"24/7 cadence ({bot_score}) + {stickies_n} stickies with {rem_rate}% removals")
-                    elif stickies_n >= 15 and (lift_med or 0) >= 3.1 and rem_rate < 3.0:
-                        is_shadow = True
-                        shadow_reasons.append(f"unbadged {lift_med}x sticky boost across {stickies_n} stickies")
-                elif (
-                    end_state == "silent"
-                    and actions_per_day >= 18.0
-                    and total_actions >= 250
-                    and lifespan_days <= 110
-                    and rem_rate < 3.0
-                    and gone_days >= 18
-                ):
-                    is_shadow = True
-                    shadow_reasons.append(f"campaign-pace account ({actions_per_day}/day, {total_actions:,} total) went silent {gone_days}d ago unbanned")
+                tier = "regular"
 
-                if is_shadow:
-                    tier = "shadow"
-                elif a in self.api_pros:
-                    tier = "pro"
-                elif posts_n >= 100 or cmts_n >= 1500 or stickies_n >= 10:
-                    tier = "power"
-                else:
-                    tier = "regular"
+            # Secondary strong tags (up to 2 extra badges when multiple independent strong signals fire)
+            extra_tags: list[str] = []
+            if tier not in ("mod", "admin"):
+                for t_lbl, cond in (
+                    ("modpet", is_modpet),
+                    ("manip", is_manip),
+                    ("bot", is_bot),
+                    ("shill", is_shill),
+                    ("troll", is_troll),
+                    ("shadow", is_shadow),
+                    ("burner", is_burner),
+                ):
+                    if cond and t_lbl != tier and len(extra_tags) < 2:
+                        extra_tags.append(t_lbl)
 
             self.priv_map[a] = tier
 
@@ -1509,6 +1586,7 @@ class ForensicAnalyzer:
                 "author": a,
                 "b": b_id,
                 "tier": tier,
+                "tags": extra_tags,
                 "end_state": end_state,
                 "posts": posts_n,
                 "comments": cmts_n,
@@ -1573,9 +1651,10 @@ class ForensicAnalyzer:
             self.author_profiles[a] = prof
             profiles.append(prof)
 
-            # Populate instant Author Top Comments & Top Posts bucket (16 hash buckets)
+            # Populate instant Author Top Comments, Removed Comments & Top Posts bucket (64 small hash buckets!)
             top_c_sorted = sorted(a_top_cmts[a], key=lambda x: (x[0], x[1]), reverse=True)
             top_p_sorted = sorted(a_top_posts[a], key=lambda x: (x[0], x[1]), reverse=True)
+            rem_c_sorted = sorted(cdata["a_rem_samples"].get(a, []), key=lambda x: x[0], reverse=True)
             self.author_top_buckets[b_id][a] = {
                 "top_comments": [
                     {
@@ -1589,6 +1668,20 @@ class ForensicAnalyzer:
                         "text": _trunc(txt, 360),
                     }
                     for sc, cms, cid, pid, txt in top_c_sorted
+                ],
+                "removed_comments": [
+                    {
+                        "id": cid,
+                        "post_id": pid,
+                        "post_uuid": self.posts[pid]["uuid"] if pid in self.posts else "",
+                        "post_title": _trunc(self.posts[pid]["title"], 85) if pid in self.posts else "",
+                        "month": _day_str(cms)[:7],
+                        "day": _day_str(cms),
+                        "source": src_l,
+                        "score": sc,
+                        "text": txt,
+                    }
+                    for cms, cid, pid, src_l, sc, txt in rem_c_sorted
                 ],
                 "top_posts": [
                     {
@@ -2055,6 +2148,23 @@ class ForensicAnalyzer:
                 for sc, cms, cid, pid, auth, txt in top_c_day
             ]
 
+            banned_today = [
+                {
+                    "author": ap["author"],
+                    "tier": ap["tier"],
+                    "end_state": ap["end_state"],
+                    "posts": ap["posts"],
+                    "comments": ap["comments"],
+                    "removed": ap["removed"],
+                    "nuked": ap["nuked"],
+                    "joined": ap["joined"],
+                }
+                for ap in self.author_profiles.values()
+                if ap["last_day"] == day and ap["end_state"] in ("banned", "muzzled")
+            ]
+            banned_today.sort(key=lambda x: (x["comments"] + x["posts"] * 5), reverse=True)
+            cal_row["banned_users"] = len(banned_today)
+
             day_dossiers[day] = {
                 "day": day,
                 "month": day[:7],
@@ -2063,12 +2173,14 @@ class ForensicAnalyzer:
                     "posts": hr_posts,
                     "comments": cdata["day_hours"].get(day, [0] * 24),
                     "stickies": hr_stickies,
+                    "removals": cdata["day_rem_hours"].get(day, [0] * 24),
                 },
                 "stickies": sticky_items,
                 "top_comments": day_top_comments_list,
                 "flagged_posts": flagged_posts,
                 "vote_spikes": m["_spikes"][:25],
                 "removals": cdata["day_notable_removals"].get(day, [])[:40],
+                "banned_users": banned_today[:40],
                 "flagged_authors": day_authors[:20],
             }
 
@@ -2196,17 +2308,57 @@ class ForensicAnalyzer:
                 "is_stickied": p["is_stickied"],
             }
 
+        clique_dir = cdata["clique_dir"]
+        clique_threads = cdata["clique_threads"]
+        a_st_rep = cdata["a_sticky_replies_total"]
         global_cliques = [
             {
                 "a": pair[0],
                 "b": pair[1],
                 "tier_a": self.priv_map.get(pair[0], "regular"),
                 "tier_b": self.priv_map.get(pair[1], "regular"),
+                "tz_a": self.author_profiles[pair[0]]["tz"] if pair[0] in self.author_profiles else "",
+                "tz_b": self.author_profiles[pair[1]]["tz"] if pair[1] in self.author_profiles else "",
                 "replies": cnt,
+                "a_to_b": clique_dir.get((pair[0], pair[1]), 0),
+                "b_to_a": clique_dir.get((pair[1], pair[0]), 0),
+                "shared_threads": len(clique_threads.get(pair, set())),
+                "a_pct": round(100.0 * cnt / max(1, a_st_rep.get(pair[0], 1)), 1),
+                "b_pct": round(100.0 * cnt / max(1, a_st_rep.get(pair[1], 1)), 1),
             }
-            for pair, cnt in cdata["global_cliques"].most_common(30)
+            for pair, cnt in cdata["global_cliques"].most_common(45)
             if cnt >= 10
         ]
+
+        # Shift Heatmap & HHI concrete summary stats (peak/quiet 4h shift windows + top sticky monopolists)
+        sticky_author_counts = Counter(p["author"] for p in self.posts.values() if p["is_stickied"])
+        tot_stickies_all = max(1, sum(sticky_author_counts.values()))
+        top_sticky_monopolists = [
+            {
+                "author": sa,
+                "tier": self.priv_map.get(sa, "regular"),
+                "tz": self.author_profiles[sa]["tz"] if sa in self.author_profiles else "",
+                "stickies": scnt,
+                "share_pct": round(100.0 * scnt / tot_stickies_all, 1),
+            }
+            for sa, scnt in sticky_author_counts.most_common(12)
+        ]
+        hr_sticky_totals = [sum(global_hm[d][h] for d in range(7)) for h in range(24)]
+        best4_h = max(range(24), key=lambda h: sum(hr_sticky_totals[(h + k) % 24] for k in range(4)))
+        quiet4_h = min(range(24), key=lambda h: sum(hr_sticky_totals[(h + k) % 24] for k in range(4)))
+        best4_cnt = sum(hr_sticky_totals[(best4_h + k) % 24] for k in range(4))
+        quiet4_cnt = sum(hr_sticky_totals[(quiet4_h + k) % 24] for k in range(4))
+        shift_summary = {
+            "peak_4h_utc": f"{best4_h:02d}:00–{(best4_h+4)%24:02d}:00 UTC",
+            "peak_4h_cnt": best4_cnt,
+            "peak_4h_pct": round(100.0 * best4_cnt / tot_stickies_all, 1),
+            "quiet_4h_utc": f"{quiet4_h:02d}:00–{(quiet4_h+4)%24:02d}:00 UTC",
+            "quiet_4h_cnt": quiet4_cnt,
+            "quiet_4h_pct": round(100.0 * quiet4_cnt / tot_stickies_all, 1),
+            "top5_share_pct": round(100.0 * sum(x["stickies"] for x in top_sticky_monopolists[:5]) / tot_stickies_all, 1),
+            "top10_share_pct": round(100.0 * sum(x["stickies"] for x in top_sticky_monopolists[:10]) / tot_stickies_all, 1),
+            "unique_sticky_authors": len(sticky_author_counts),
+        }
 
         priv_totals: Counter[str] = Counter(
             self.priv_map.get(p["author"], "regular")
@@ -2480,6 +2632,8 @@ class ForensicAnalyzer:
         ops_payload = {
             "moderators": mod_roster,
             "global_heatmap": global_hm,
+            "shift_summary": shift_summary,
+            "top_sticky_monopolists": top_sticky_monopolists,
             "privilege_share": dict(priv_totals),
             "removal_sources": dict(global_rem_sources.most_common()),
             "removal_by_age": global_rem_age_list,
