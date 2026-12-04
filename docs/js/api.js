@@ -1,0 +1,391 @@
+// Data layer: cached JSON shard loader + session bandwidth tracker + infinite scroll + lazy sql.js WASM loader
+
+const jsonCache = new Map();
+const sqlDbCache = new Map();
+let sqlJsPromise = null;
+
+// Session bandwidth tracker (wire bytes via PerformanceResourceTiming / Content-Length fallback)
+let sessionBytes = 0;
+const bwListeners = new Set();
+
+function notifyBw() {
+  for (const fn of bwListeners) {
+    try { fn(sessionBytes); } catch {}
+  }
+}
+
+export function addSessionBytes(n) {
+  if (!n || n <= 0) return;
+  sessionBytes += n;
+  notifyBw();
+}
+
+export function getSessionBytes() {
+  return sessionBytes;
+}
+
+export function resetSessionBytes() {
+  sessionBytes = 0;
+  notifyBw();
+}
+
+export function onBandwidthChange(fn) {
+  bwListeners.add(fn);
+  fn(sessionBytes);
+  return () => bwListeners.delete(fn);
+}
+
+export function fmtBytes(bytes) {
+  if (!bytes || bytes <= 0) return "0 KB";
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function measureTransferBytes(url, res, fallbackBytes) {
+  try {
+    const abs = new URL(url, window.location.href).href;
+    const entries = performance.getEntriesByName(abs);
+    if (entries && entries.length) {
+      const last = entries[entries.length - 1];
+      if (last.transferSize && last.transferSize > 0) return last.transferSize;
+      if (last.encodedBodySize && last.encodedBodySize > 0) return last.encodedBodySize;
+    }
+  } catch {}
+  const cl = Number(res?.headers?.get("content-length") || 0);
+  if (cl > 0) return cl;
+  return fallbackBytes || 0;
+}
+
+export async function fetchJSON(path) {
+  if (jsonCache.has(path)) return jsonCache.get(path);
+  const p = fetch(path).then(async (res) => {
+    if (!res.ok) throw new Error(`HTTP ${res.status} loading ${path}`);
+    const text = await res.text();
+    addSessionBytes(measureTransferBytes(path, res, text.length));
+    return JSON.parse(text);
+  });
+  jsonCache.set(path, p);
+  return p;
+}
+
+export function loadCore() {
+  return fetchJSON("data/core.json");
+}
+
+export function authorHashBucket(name) {
+  let h = 5381;
+  for (let i = 0; i < name.length; i++) {
+    h = ((h * 33) + name.charCodeAt(i)) >>> 0;
+  }
+  return (h & 0x3f).toString(16).padStart(2, "0");
+}
+
+export function loadAuthorIndex() {
+  return fetchJSON("data/authors/index.json");
+}
+
+export function loadAuthorPage(pageIdx) {
+  return fetchJSON(`data/authors/pages/${pageIdx}.json`);
+}
+
+export function loadAuthorRole(roleKey) {
+  return fetchJSON(`data/authors/${roleKey}.json`);
+}
+
+export async function loadAuthorByName(name) {
+  const bk = authorHashBucket(name);
+  const bucket = await fetchJSON(`data/authors/by_hash/${bk}.json`);
+  return bucket[name] || null;
+}
+
+export function loadNarratives() {
+  return fetchJSON("data/narratives.json");
+}
+
+export function loadDomains() {
+  return fetchJSON("data/domains.json");
+}
+
+export function loadPostsHub() {
+  return fetchJSON("data/posts_hub.json");
+}
+
+export function loadCommentsHub() {
+  return fetchJSON("data/comments_hub.json");
+}
+
+export function loadOps() {
+  return fetchJSON("data/ops.json");
+}
+
+export function loadMonth(ym) {
+  return fetchJSON(`data/months/${ym}.json`);
+}
+
+export function loadDay(day) {
+  return fetchJSON(`data/days/${day}.json`);
+}
+
+export async function loadAuthorTop(bucketId, authorName) {
+  if (!bucketId) return null;
+  const bucket = await fetchJSON(`data/author_top/${bucketId}.json`);
+  return bucket[authorName] || null;
+}
+
+async function initSqlJsEngine() {
+  if (!sqlJsPromise) {
+    if (typeof window.initSqlJs !== "function") {
+      throw new Error("sql.js WASM runtime not loaded yet.");
+    }
+    sqlJsPromise = window.initSqlJs({
+      locateFile: (file) =>
+        `https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.10.3/${file}`,
+    });
+  }
+  return sqlJsPromise;
+}
+
+export async function loadMonthDb(ym, onProgress) {
+  if (sqlDbCache.has(ym)) return sqlDbCache.get(ym);
+  const p = (async () => {
+    const SQL = await initSqlJsEngine();
+    const url = `data/db/${ym}.sqlite`;
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`HTTP ${res.status} loading ${url}`);
+
+    let buf;
+    if (res.body && onProgress) {
+      const total = Number(res.headers.get("content-length") || 0);
+      const reader = res.body.getReader();
+      const chunks = [];
+      let received = 0;
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        chunks.push(value);
+        received += value.length;
+        onProgress(received, total);
+      }
+      const merged = new Uint8Array(received);
+      let offset = 0;
+      for (const c of chunks) {
+        merged.set(c, offset);
+        offset += c.length;
+      }
+      buf = merged;
+    } else {
+      buf = new Uint8Array(await res.arrayBuffer());
+    }
+    addSessionBytes(measureTransferBytes(url, res, buf.byteLength));
+    return new SQL.Database(buf);
+  })();
+  sqlDbCache.set(ym, p);
+  return p;
+}
+
+export function execSql(db, sql, params = []) {
+  const stmt = db.prepare(sql);
+  try {
+    if (params.length) stmt.bind(params);
+    const cols = stmt.getColumnNames();
+    const rows = [];
+    while (stmt.step()) {
+      rows.push(stmt.getAsObject());
+    }
+    return { cols, rows };
+  } finally {
+    stmt.free();
+  }
+}
+
+// Formatting & shared UI helpers
+export function fmtInt(n) {
+  if (n === null || n === undefined) return "—";
+  return Number(n).toLocaleString("en-US");
+}
+
+export function fmtMb(bytes) {
+  if (!bytes) return "0 MB";
+  return `${(bytes / 1e6).toFixed(1)} MB`;
+}
+
+export function fmtTs(ms) {
+  if (!ms) return "—";
+  const d = new Date(ms);
+  return d.toISOString().replace("T", " ").slice(0, 16) + " UTC";
+}
+
+export function fmtDurMin(min) {
+  if (min === null || min === undefined) return "—";
+  if (min < 60) return `${Math.round(min)}m`;
+  const h = Math.floor(min / 60);
+  const m = Math.round(min % 60);
+  return m ? `${h}h ${m}m` : `${h}h`;
+}
+
+export function esc(s) {
+  return String(s ?? "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+}
+
+export function postExternalUrl(uuid) {
+  return uuid ? `https://patriots.win/p/${encodeURIComponent(uuid)}/x` : "";
+}
+
+export function privPill(tier) {
+  if (!tier || tier === "regular") return "";
+  const tips = {
+    mod: "Flagged moderator",
+    admin: "Flagged admin",
+    pro: "Pro tier account",
+    modpet: "Anointed sticky VIP / assumed mod alt",
+    bot: "High-conviction automation / mechanical cadence / copy-paste / link feeder",
+    shill: "Single-domain or single-@X-handle promoter",
+    troll: "Heavy mod-removal / nuke target or banned provocateur",
+    shadow: "Lasting unbanned account getting away with covert boosts, or sudden unbanned walkaway",
+    power: "Organic high-volume regular contributor",
+  };
+  return `<span class="pill priv-pill pill-${esc(tier)}" title="${esc(tips[tier] || tier)}">${esc(tier)}</span>`;
+}
+
+export function endStateBadge(endState, goneDays = 0) {
+  if (!endState || endState === "active") {
+    return `<span class="pill state-active" title="Active within last 10 days">active</span>`;
+  }
+  if (endState === "banned") {
+    return `<span class="pill state-banned" title="Final comments wiped by mod nuke/removal; dark ${goneDays}d">banned · ${goneDays}d</span>`;
+  }
+  if (endState === "muzzled") {
+    return `<span class="pill state-muzzled" title="Final comments caught by communityFilter / Pending automod; dark ${goneDays}d">muzzled · ${goneDays}d</span>`;
+  }
+  return `<span class="pill state-silent" title="Cleanly stopped posting/commenting with no nuke/ban signature; dark ${goneDays}d">silent · ${goneDays}d</span>`;
+}
+
+export function manyRemovalsBadge(prof) {
+  if (!prof || prof.rem_score < 40) return "";
+  return `<span class="sig-pill sig-mod priv-pill" title="${prof.removed} removed (${prof.rem_rate}%), ${prof.nuked} nuked">rem ${prof.removed}</span>`;
+}
+
+export function agePill(joined) {
+  if (!joined) return `<span class="muted">—</span>`;
+  const s = String(joined).trim();
+  let cls = "age-og";
+  if (/^\d+(h|d|w)$/.test(s)) cls = "age-new";
+  else if (/^\d+(M|mo)$/.test(s)) cls = "age-young";
+  else if (/^[12]y$/.test(s)) cls = "age-mid";
+  else if (/^[34]y$/.test(s)) cls = "age-vet";
+  return `<span class="age-pill ${cls}" title="Scraped account age: ${esc(s)}">${esc(s)}</span>`;
+}
+
+export function tzPill(tz) {
+  if (!tz) return `<span class="muted">—</span>`;
+  if (tz === "24/7") return `<span class="tz-pill tz-247" title="Flat 24/7 activity — no clear sleep trough">24/7</span>`;
+  const m = /^GMT([+-]?\d+)$/.exec(tz);
+  const off = m ? parseInt(m[1], 10) : null;
+  const isUS = off !== null && off >= -10 && off <= -4;
+  return `<span class="tz-pill ${isUS ? "tz-us" : "tz-nonus"}" title="Estimated from 7-hour sleep trough midpoint (~04:00 local)">${esc(tz)}</span>`;
+}
+
+// Reusable client-side paginated endless scroll (IntersectionObserver) for tables and card lists
+export function mountInfiniteList({ targetEl, sentinelEl, statusEl, items, renderItem, pageSize = 40, emptyHtml = "" }) {
+  if (!targetEl) return;
+  if (targetEl._infObs) {
+    targetEl._infObs.disconnect();
+    targetEl._infObs = null;
+  }
+  targetEl.innerHTML = "";
+  const total = items.length;
+  let rendered = 0;
+
+  const updateStatus = () => {
+    if (!statusEl) return;
+    if (total === 0) {
+      statusEl.textContent = "0 matching items";
+    } else if (rendered < total) {
+      statusEl.textContent = `Showing ${fmtInt(rendered)} of ${fmtInt(total)} — scroll for more`;
+    } else {
+      statusEl.textContent = `Showing all ${fmtInt(total)}`;
+    }
+  };
+
+  if (total === 0) {
+    if (emptyHtml) targetEl.innerHTML = emptyHtml;
+    if (sentinelEl) sentinelEl.style.display = "none";
+    updateStatus();
+    return;
+  }
+
+  const appendBatch = () => {
+    if (rendered >= total) {
+      if (sentinelEl) sentinelEl.style.display = "none";
+      updateStatus();
+      return;
+    }
+    const end = Math.min(total, rendered + pageSize);
+    const html = items.slice(rendered, end).map((item, idx) => renderItem(item, rendered + idx)).join("");
+    targetEl.insertAdjacentHTML("beforeend", html);
+    rendered = end;
+    updateStatus();
+    if (rendered >= total) {
+      if (sentinelEl) sentinelEl.style.display = "none";
+      if (targetEl._infObs) {
+        targetEl._infObs.disconnect();
+        targetEl._infObs = null;
+      }
+    }
+  };
+
+  appendBatch();
+
+  if (sentinelEl && rendered < total) {
+    sentinelEl.style.display = "";
+    sentinelEl.onclick = appendBatch;
+    if (typeof IntersectionObserver !== "undefined") {
+      const obs = new IntersectionObserver(
+        (entries) => {
+          if (entries.some((e) => e.isIntersecting)) appendBatch();
+        },
+        { rootMargin: "260px 0px" }
+      );
+      obs.observe(sentinelEl);
+      targetEl._infObs = obs;
+    }
+  } else if (sentinelEl) {
+    sentinelEl.style.display = "none";
+  }
+}
+
+export function authorHtml(name, tier, prof = null) {
+  const remBadge = prof && prof.tier !== "troll" && prof.rem_score >= 45 ? ` ${manyRemovalsBadge(prof)}` : "";
+  return `<span class="author-link" data-author="${esc(name)}">${esc(name)}</span> ${privPill(tier)}${remBadge}`;
+}
+
+export function clockStripHtml(hours24) {
+  if (!hours24 || !hours24.length) return "";
+  const max = Math.max(1, ...hours24);
+  const bars = hours24
+    .map((v, h) => {
+      const pct = Math.max(6, Math.round((v / max) * 100));
+      return `<span style="height:${pct}%" title="${String(h).padStart(2, "0")}:00 UTC — ${v}"></span>`;
+    })
+    .join("");
+  return `<span class="clock-strip" aria-label="24h UTC activity">${bars}</span>`;
+}
+
+export function weekStripHtml(weekly, weekLabels) {
+  if (!weekly || !weekly.length) return "";
+  const max = Math.max(1, ...weekly);
+  const bars = weekly
+    .map((v, i) => {
+      const lbl = weekLabels?.[i] || `W${i + 1}`;
+      if (!v) return `<span class="zero" style="height:2px" title="${lbl}: 0"></span>`;
+      const pct = Math.max(12, Math.round((v / max) * 100));
+      return `<span style="height:${pct}%" title="${lbl}: ${v} actions"></span>`;
+    })
+    .join("");
+  return `<span class="week-strip" aria-label="Weekly activity">${bars}</span>`;
+}

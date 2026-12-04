@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>PDWdump — Forensic Discourse Intelligence</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js" defer></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.10.3/sql-wasm.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand" id="brandHome" title="Return to Overview">
+        <span class="brand-mark">PDWdump</span>
+        <span class="brand-sub" id="dateRangeBadge">loading…</span>
+      </div>
+
+      <!-- Grand Corpus Totals Ribbon (always visible, pdw2 style) -->
+      <div class="corpus-ribbon" id="corpusRibbon"></div>
+
+      <div class="topbar-controls">
+        <div class="bw-pill" title="Estimated wire bandwidth transferred during this session">
+          <span class="bw-lbl">BW</span>
+          <span id="bwVal" class="mono">0 KB</span>
+          <button id="bwReset" class="bw-reset" title="Reset session bandwidth counter">↺</button>
+        </div>
+        <div class="quick-search-wrap">
+          <input id="quickSearch" type="search" placeholder="Find user… (/)" autocomplete="off" />
+          <div id="quickSearchResults" class="quick-search-results hidden"></div>
+        </div>
+        <label class="toggle-pill" title="Show or hide behavior/privilege pills">
+          <input type="checkbox" id="toggleTags" checked />
+          <span>Badges</span>
+        </label>
+      </div>
+    </div>
+  </header>
+
+  <div class="workspace-shell">
+    <!-- Persistent Left Forensic Navigation Sidebar -->
+    <aside class="sidebar" aria-label="Forensic views">
+      <div class="nav-group">
+        <div class="nav-group-label">Platform</div>
+        <button class="side-btn active" data-view="overview">
+          <span>Overview</span>
+          <span class="side-meta" id="navMetaOverview"></span>
+        </button>
+        <button class="side-btn" data-view="vitality">
+          <span>Vitality &amp; Trends</span>
+          <span class="side-meta" id="navMetaVitality">wk</span>
+        </button>
+        <button class="side-btn" data-view="daily">
+          <span>Daily Explorer</span>
+          <span class="side-meta" id="navMetaDays"></span>
+        </button>
+      </div>
+
+      <div class="nav-group">
+        <div class="nav-group-label">Users</div>
+        <button class="side-btn" data-view="authors">
+          <span>User Directory</span>
+          <span class="side-meta" id="navMetaAuthors"></span>
+        </button>
+        <button class="side-btn" data-view="bots">
+          <span>Bots &amp; Shills</span>
+          <span class="side-meta" id="navMetaBots"></span>
+        </button>
+        <button class="side-btn" data-view="mods">
+          <span>Cliques &amp; Mod Ops</span>
+          <span class="side-meta" id="navMetaMods"></span>
+        </button>
+        <button class="side-btn" data-view="burners">
+          <span>Burners &amp; Walkaways</span>
+          <span class="side-meta" id="navMetaBurners"></span>
+        </button>
+      </div>
+
+      <div class="nav-group">
+        <div class="nav-group-label">Posts</div>
+        <button class="side-btn" data-view="posts">
+          <span>Top &amp; Notable Posts</span>
+          <span class="side-meta" id="navMetaPosts"></span>
+        </button>
+        <button class="side-btn" data-view="domains">
+          <span>Domains &amp; X (@)</span>
+          <span class="side-meta" id="navMetaDomains"></span>
+        </button>
+        <button class="side-btn" data-view="votes">
+          <span>Vote Irregularities</span>
+          <span class="side-meta" id="navMetaVotes"></span>
+        </button>
+      </div>
+
+      <div class="nav-group">
+        <div class="nav-group-label">Comments</div>
+        <button class="side-btn" data-view="comments">
+          <span>Top &amp; Viral Comments</span>
+          <span class="side-meta" id="navMetaComments"></span>
+        </button>
+        <button class="side-btn" data-view="narratives">
+          <span>Narrative Pulse</span>
+          <span class="side-meta" id="navMetaNarratives"></span>
+        </button>
+      </div>
+
+      <div class="sidebar-legend">
+        <div class="nav-group-label" style="margin-bottom:6px">Taxonomy Guide</div>
+        <div class="legend-item"><span class="pill pill-modpet">modpet</span><span>anointed sticky VIP / mod alt</span></div>
+        <div class="legend-item"><span class="pill pill-bot">bot</span><span>24/7 / feeder / copy-paste</span></div>
+        <div class="legend-item"><span class="pill pill-shill">shill</span><span>single-domain or @X pusher</span></div>
+        <div class="legend-item"><span class="pill pill-troll">troll</span><span>heavy removals / nuked out</span></div>
+        <div class="legend-item"><span class="pill pill-shadow">shadow</span><span>unbanned covert anomaly</span></div>
+        <div class="legend-item"><span class="pill pill-power">power</span><span>organic high-volume regular</span></div>
+      </div>
+    </aside>
+
+    <div class="main-col">
+      <div id="globalSpanBar" class="span-bar hidden" aria-label="Global date range filter"></div>
+      <main id="app" class="main-pane">
+        <div class="boot-loader">
+          <div class="spinner"></div>
+          <div class="mono muted">Loading forensic intelligence…</div>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <!-- Slide-over Evidence Drawer -->
+  <div id="drawerBackdrop" class="drawer-backdrop hidden"></div>
+  <aside id="evidenceDrawer" class="drawer hidden" aria-label="Evidence drawer">
+    <div class="drawer-head">
+      <div id="drawerTitle" class="drawer-title"></div>
+      <button id="drawerClose" class="icon-btn" title="Close (Esc)">✕</button>
+    </div>
+    <div id="drawerBody" class="drawer-body"></div>
+  </aside>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
