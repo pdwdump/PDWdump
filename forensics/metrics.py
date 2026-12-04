@@ -2282,72 +2282,6 @@ class ForensicAnalyzer:
                 "is_stickied": p["is_stickied"],
             }
 
-        clique_dir = cdata["clique_dir"]
-        clique_threads = cdata["clique_threads"]
-        a_st_rep = cdata["a_sticky_replies_total"]
-        global_cliques = [
-            {
-                "a": pair[0],
-                "b": pair[1],
-                "tier_a": self.priv_map.get(pair[0], "regular"),
-                "tier_b": self.priv_map.get(pair[1], "regular"),
-                "tz_a": self.author_profiles[pair[0]]["tz"] if pair[0] in self.author_profiles else "",
-                "tz_b": self.author_profiles[pair[1]]["tz"] if pair[1] in self.author_profiles else "",
-                "replies": cnt,
-                "a_to_b": clique_dir.get((pair[0], pair[1]), 0),
-                "b_to_a": clique_dir.get((pair[1], pair[0]), 0),
-                "shared_threads": len(clique_threads.get(pair, set())),
-                "a_pct": round(100.0 * cnt / max(1, a_st_rep.get(pair[0], 1)), 1),
-                "b_pct": round(100.0 * cnt / max(1, a_st_rep.get(pair[1], 1)), 1),
-            }
-            for pair, cnt in cdata["global_cliques"].most_common(45)
-            if cnt >= 10
-        ]
-
-        # Fetch up to 20 actual mutual sticky-thread reply comments for each of the top 45 Reply Cliques!
-        clique_exchanges: dict[str, list[dict]] = {}
-        clique_pair_set = {(c["a"], c["b"]) for c in global_cliques}
-        clique_users = sorted({u for pair in clique_pair_set for u in pair})
-        if clique_users:
-            q_u = ",".join("?" for _ in clique_users)
-            sticky_pids = {pid for pid, p in self.posts.items() if p["is_stickied"]}
-            raw_pair_msgs: dict[str, list[dict]] = defaultdict(list)
-            for c_id, c_pid, c_auth, c_par_auth, c_sc, c_ms, c_txt in self.conn.execute(
-                f"""
-                SELECT c.id, c.post_id, c.author, p.author, c.score, c.created_ms, c.raw_content
-                FROM comments c
-                JOIN comments p ON p.id = c.comment_parent_id
-                WHERE c.author IN ({q_u}) AND p.author IN ({q_u})
-                  AND c.author != p.author
-                  AND c.raw_content IS NOT NULL AND c.raw_content != ''
-                ORDER BY c.created_ms DESC
-                """,
-                clique_users + clique_users,
-            ):
-                if c_pid not in sticky_pids:
-                    continue
-                pk = (c_auth, c_par_auth) if c_auth < c_par_auth else (c_par_auth, c_auth)
-                if pk not in clique_pair_set:
-                    continue
-                kstr = f"{pk[0]}|{pk[1]}"
-                if len(raw_pair_msgs[kstr]) >= 20:
-                    continue
-                po = self.posts.get(c_pid)
-                raw_pair_msgs[kstr].append(
-                    {
-                        "day": _day_str(c_ms),
-                        "author": c_auth,
-                        "target": c_par_auth,
-                        "score": c_sc or 0,
-                        "post_id": c_pid,
-                        "post_uuid": po["uuid"] if po else "",
-                        "post_title": _trunc(po["title"], 80) if po else "",
-                        "month": _day_str(c_ms)[:7],
-                        "text": _trunc(c_txt, 260),
-                    }
-                )
-            clique_exchanges = dict(raw_pair_msgs)
-
         # Shift Heatmap & HHI concrete summary stats (Top 25 sticky monopolists + richer concentration metrics)
         sticky_author_counts = Counter(p["author"] for p in self.posts.values() if p["is_stickied"])
         tot_stickies_all = max(1, sum(sticky_author_counts.values()))
@@ -2410,6 +2344,7 @@ class ForensicAnalyzer:
                     "mod_first_cmts": prof["mod_first_cmts"] if prof else 0,
                     "active_days": prof["active_days"] if prof else 0,
                     "last_day": prof["last_day"] if prof else None,
+                    "gone_days": prof["gone_days"] if prof else 0,
                     "end_state": prof["end_state"] if prof else "silent",
                     "hours_24": prof["hours_24"] if prof else [0] * 24,
                     "tz": prof["tz"] if prof else "",
@@ -2612,7 +2547,6 @@ class ForensicAnalyzer:
                 "days": len(calendar_days),
                 "months": len(all_months),
                 "narrative_terms": len(narrative_rows),
-                "cliques_count": len(global_cliques),
                 "bots_shills_count": sum(1 for a in all_profs if a["bot_score"] >= 35 or a["shill_score"] >= 25),
                 "vote_outliers_count": len(top_silent_boosts) + len(top_flat_jumps),
                 "tier_counts": dict(tier_counts),
@@ -2625,6 +2559,9 @@ class ForensicAnalyzer:
             "vitality_weekly": vitality_weekly,
             "weekly_hhi": weekly_hhi,
             "global_heatmap": global_hm,
+            "shift_summary": shift_summary,
+            "top_sticky_monopolists": top_sticky_monopolists,
+            "privilege_share": dict(priv_totals),
             "overview_highlights": {
                 "top_bots": [_mini_user(a) for a in ov_bots],
                 "top_modpets": [_mini_user(a) for a in ov_modpets],
@@ -2682,7 +2619,6 @@ class ForensicAnalyzer:
             "privilege_share": dict(priv_totals),
             "removal_sources": dict(global_rem_sources.most_common()),
             "removal_by_age": global_rem_age_list,
-            "cliques": global_cliques,
             "organic_median_ratio": organic_median_ratio,
             "silent_boosts": [_compact_post(p) for p in top_silent_boosts],
             "flat_jumps": [_compact_post(p) for p in top_flat_jumps],
@@ -2696,7 +2632,6 @@ class ForensicAnalyzer:
             "posts_hub": posts_hub_payload,
             "comments_hub": comments_hub_payload,
             "ops": ops_payload,
-            "clique_exchanges": clique_exchanges,
             "months": month_briefs,
             "days": day_dossiers,
             "author_top_buckets": self.author_top_buckets,

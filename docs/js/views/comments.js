@@ -133,13 +133,12 @@ export function createCommentsView(ctx, nav) {
       const q = state.query.trim().toLowerCase();
 
       if (state.tab === "commenters") {
-        const sortShard = state.cmtSort === "cmts_per_day" ? "cmts_per_day" : "comments";
-        if (!ctx.authorSorted[sortShard]) {
+        if (!ctx._loaded.authorTable) {
           b.innerHTML = `<div class="muted mono" style="padding:16px">Loading top commenters…</div>`;
-          await ctx.ensureAuthorSorted(sortShard);
+          await ctx.ensureAuthorTable();
           if (state.tab !== "commenters") return;
         }
-        const list = (ctx.authorSorted[sortShard] || [])
+        const list = ctx.authorTable
           .filter((a) => (!q || a.author.toLowerCase().includes(q)) && (ctx.isFullSpan() || (a.last_day >= ctx.span.from && a.first_day <= ctx.span.to)))
           .sort((a, c) => state.cmtDir * ((a[state.cmtSort] || 0) - (c[state.cmtSort] || 0)));
 

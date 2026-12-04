@@ -2,16 +2,14 @@
 
 import {
   addSessionBytes,
+  decodeSpark,
   endStateBadge,
   esc,
   fmtBytes,
   fmtInt,
   loadAuthorByName,
-  loadAuthorIndex,
-  loadAuthorPage,
   loadAuthorRole,
-  loadAuthorSorted,
-  loadCliqueExchanges,
+  loadAuthorTable,
   loadCommentsHub,
   loadCore,
   loadDomains,
@@ -30,11 +28,41 @@ import { createDailyView } from "./views/daily.js";
 import { createNarrativesView } from "./views/narratives.js";
 import { createBurnersView } from "./views/burners.js";
 import { createBotsView } from "./views/bots.js";
-import { createModsView } from "./views/mods.js";
 import { createVotesView } from "./views/votes.js";
 import { createDomainsView } from "./views/domains.js";
 import { createAuthorsView } from "./views/authors.js";
 import { createCommentsView } from "./views/comments.js";
+
+function unpackTableRow(r) {
+  return {
+    author: r[0],
+    tier: r[1] || "regular",
+    tags: r[2] ? r[2].split(",") : [],
+    end_state: r[3] || "active",
+    gone_days: r[4] || 0,
+    first_day: r[5] || "",
+    last_day: r[6] || "",
+    posts: r[7] || 0,
+    stickies: r[8] || 0,
+    comments: r[9] || 0,
+    cmts_per_day: r[10] || 0,
+    karma: r[11] || 0,
+    avg_cmt_score: r[12] || 0,
+    threads: r[13] || 0,
+    rem_rate: r[14] || 0,
+    bot_score: r[15] || 0,
+    rem_score: r[16] || 0,
+    shill_score: r[17] || 0,
+    vote_score: r[18] || 0,
+    burner_score: r[19] || 0,
+    burner_rank: r[20] || 0,
+    joined: r[21] || null,
+    tz: r[22] || "",
+    hours_24: decodeSpark(r[23]),
+    weekly: decodeSpark(r[24]),
+    shill_target: r[25] || "",
+  };
+}
 
 // Normalize compacted author records (omitted zero/empty fields restored to safe defaults)
 function hydrateAuthor(a) {
@@ -152,33 +180,22 @@ async function boot() {
         const endDay = d.toISOString().slice(0, 10);
         return endDay >= ctx.span.from && startDay <= ctx.span.to;
       },
-      authorIndex: null,
-      authorPages: new Map(), // pageIdx -> hydrated[]
-      authorSorted: {},       // colKey -> hydrated[] (true global top 150!)
-      roleAuthors: {},        // roleKey -> hydrated[]
-      cliqueExchanges: null,
+      authorTable: [],        // All 6,396 users unpacked from compact table.json (~210 KB gz)
+      roleAuthors: {},        // roleKey -> hydrated[] (rich reasons for Bots/Burners/Removals)
       _loaded: {
-        authorIndex: false,
+        authorTable: false,
         ops: false,
         narratives: false,
         domains: false,
         posts_hub: false,
         comments_hub: false,
-        clique_exchanges: false,
       },
-      async ensureAuthorIndex() {
-        if (ctx._loaded.authorIndex) return ctx.authorIndex;
-        ctx.authorIndex = await loadAuthorIndex();
-        ctx._loaded.authorIndex = true;
-        return ctx.authorIndex;
-      },
-      async ensureAuthorPage(pageIdx) {
-        if (ctx.authorPages.has(pageIdx)) return ctx.authorPages.get(pageIdx);
-        const raw = await loadAuthorPage(pageIdx);
-        const list = (raw || []).map(hydrateAuthor);
-        ctx.authorPages.set(pageIdx, list);
-        for (const a of list) ctx.authorMap.set(a.author, a);
-        return list;
+      async ensureAuthorTable() {
+        if (ctx._loaded.authorTable) return ctx.authorTable;
+        const data = await loadAuthorTable();
+        ctx.authorTable = (data.rows || []).map(unpackTableRow);
+        ctx._loaded.authorTable = true;
+        return ctx.authorTable;
       },
       async ensureAuthorRole(roleKey) {
         if (ctx.roleAuthors[roleKey]) return ctx.roleAuthors[roleKey];
@@ -187,20 +204,6 @@ async function boot() {
         ctx.roleAuthors[roleKey] = list;
         for (const a of list) ctx.authorMap.set(a.author, a);
         return list;
-      },
-      async ensureAuthorSorted(colKey) {
-        if (ctx.authorSorted[colKey]) return ctx.authorSorted[colKey];
-        const raw = await loadAuthorSorted(colKey);
-        const list = (raw || []).map(hydrateAuthor);
-        ctx.authorSorted[colKey] = list;
-        for (const a of list) ctx.authorMap.set(a.author, a);
-        return list;
-      },
-      async ensureCliqueExchanges() {
-        if (ctx._loaded.clique_exchanges) return ctx.cliqueExchanges;
-        ctx.cliqueExchanges = await loadCliqueExchanges();
-        ctx._loaded.clique_exchanges = true;
-        return ctx.cliqueExchanges;
       },
       async getAuthorProfile(name) {
         if (ctx.authorMap.has(name)) return ctx.authorMap.get(name);
@@ -276,7 +279,6 @@ async function boot() {
     document.getElementById("navMetaNarratives").textContent = `${t.narrative_terms || 73}`;
     document.getElementById("navMetaBurners").textContent = fmtInt((ec.banned || 0) + (ec.muzzled || 0));
     document.getElementById("navMetaBots").textContent = fmtInt(t.bots_shills_count || 0);
-    document.getElementById("navMetaMods").textContent = `${t.cliques_count || 0}`;
     document.getElementById("navMetaVotes").textContent = fmtInt(t.vote_outliers_count || 0);
     document.getElementById("navMetaDomains").textContent = fmtInt(t.unique_x_handles);
     document.getElementById("navMetaAuthors").textContent = fmtInt(t.authors_profiled);
@@ -402,14 +404,14 @@ async function boot() {
 
     // Lazy-load ONLY the tiny shards required by the target view
     async function ensureViewDeps(name) {
-      if (name === "authors") await Promise.all([ctx.ensureAuthorIndex(), ctx.ensureAuthorPage(0), ctx.ensureOps()]);
+      if (name === "authors") await Promise.all([ctx.ensureAuthorTable(), ctx.ensureOps()]);
       else if (name === "bots") await ctx.ensureAuthorRole("bots_shills");
       else if (name === "burners") await ctx.ensureAuthorRole("burners");
-      else if (name === "mods" || name === "votes") await ctx.ensureOps();
+      else if (name === "votes") await ctx.ensureOps();
       else if (name === "narratives") await ctx.ensureNarratives();
       else if (name === "domains") await ctx.ensureDomains();
       else if (name === "daily") await Promise.all([ctx.ensurePostsHub(), ctx.ensureOps()]);
-      else if (name === "comments") await Promise.all([ctx.ensureAuthorPage(0), ctx.ensureOps()]);
+      else if (name === "comments") await Promise.all([ctx.ensureAuthorTable(), ctx.ensureOps()]);
     }
 
     let switchSeq = 0;
@@ -425,14 +427,14 @@ async function boot() {
       if (spanBarEl) spanBarEl.classList.toggle("hidden", name === "daily");
 
       const needsFetch =
-        (name === "authors" && (!ctx._loaded.authorIndex || !ctx.authorPages.has(0) || !ctx._loaded.ops)) ||
+        (name === "authors" && (!ctx._loaded.authorTable || !ctx._loaded.ops)) ||
         (name === "bots" && !ctx.roleAuthors.bots_shills) ||
         (name === "burners" && !ctx.roleAuthors.burners) ||
-        ((name === "mods" || name === "votes") && !ctx._loaded.ops) ||
+        (name === "votes" && !ctx._loaded.ops) ||
         (name === "narratives" && !ctx._loaded.narratives) ||
         (name === "domains" && !ctx._loaded.domains) ||
         (name === "daily" && (!ctx._loaded.posts_hub || !ctx._loaded.ops)) ||
-        (name === "comments" && (!ctx.authorPages.has(0) || !ctx._loaded.ops));
+        (name === "comments" && (!ctx._loaded.authorTable || !ctx._loaded.ops));
 
       if (needsFetch) {
         appEl.innerHTML = `<div class="boot-loader"><div class="spinner"></div><div class="mono muted">Loading view shard…</div></div>`;
@@ -468,7 +470,6 @@ async function boot() {
     views.narratives = createNarrativesView(ctx, nav);
     views.burners = createBurnersView(ctx, nav);
     views.bots = createBotsView(ctx, nav);
-    views.mods = createModsView(ctx, nav);
     views.votes = createVotesView(ctx, nav);
     views.domains = createDomainsView(ctx, nav);
     views.authors = createAuthorsView(ctx, nav);
@@ -508,7 +509,7 @@ async function boot() {
       }
     });
 
-    // Quick user search ('/' shortcut) — uses tiny authors/index.json (~35 KB gz) instead of full profiles!
+    // Quick user search ('/' shortcut) — uses compact table.json (~210 KB gz for all 6,396 users)
     const qsInput = document.getElementById("quickSearch");
     const qsRes = document.getElementById("quickSearchResults");
 
@@ -518,24 +519,23 @@ async function boot() {
         qsRes.classList.add("hidden");
         return;
       }
-      if (!ctx._loaded.authorIndex) {
-        qsRes.innerHTML = `<div class="qs-item muted">Loading user index…</div>`;
+      if (!ctx._loaded.authorTable) {
+        qsRes.innerHTML = `<div class="qs-item muted">Loading user table…</div>`;
         qsRes.classList.remove("hidden");
-        await ctx.ensureAuthorIndex();
+        await ctx.ensureAuthorTable();
       }
-      const names = ctx.authorIndex?.names || [];
       const matches = [];
-      for (let i = 0; i < names.length && matches.length < 14; i++) {
-        if (names[i][0].toLowerCase().includes(q)) matches.push(names[i]);
+      for (let i = 0; i < ctx.authorTable.length && matches.length < 14; i++) {
+        if (ctx.authorTable[i].author.toLowerCase().includes(q)) matches.push(ctx.authorTable[i]);
       }
       if (!matches.length) {
         qsRes.innerHTML = `<div class="qs-item muted">No profiled user matching "${esc(q)}"</div>`;
       } else {
         qsRes.innerHTML = matches
           .map(
-            ([author, tier, end_state, gone_days]) => `<div class="qs-item" data-qs-author="${esc(author)}">
-              <span><b>${esc(author)}</b> ${privPill(tier)}</span>
-              <span>${endStateBadge(end_state, gone_days)}</span>
+            (a) => `<div class="qs-item" data-qs-author="${esc(a.author)}">
+              <span><b>${esc(a.author)}</b> ${privPill(a.tier)}</span>
+              <span>${endStateBadge(a.end_state, a.gone_days)}</span>
             </div>`
           )
           .join("");

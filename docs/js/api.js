@@ -81,24 +81,22 @@ export function authorHashBucket(name) {
   return (h & 0x3f).toString(16).padStart(2, "0");
 }
 
-export function loadAuthorIndex() {
-  return fetchJSON("data/authors/index.json");
-}
-
-export function loadAuthorPage(pageIdx) {
-  return fetchJSON(`data/authors/pages/${pageIdx}.json`);
+export function loadAuthorTable() {
+  return fetchJSON("data/authors/table.json");
 }
 
 export function loadAuthorRole(roleKey) {
   return fetchJSON(`data/authors/${roleKey}.json`);
 }
 
-export function loadAuthorSorted(colKey) {
-  return fetchJSON(`data/authors/sorted/${colKey}.json`);
-}
-
-export function loadCliqueExchanges() {
-  return fetchJSON("data/clique_exchanges.json");
+export function decodeSpark(str) {
+  if (!str) return [];
+  const out = new Array(str.length);
+  for (let i = 0; i < str.length; i++) {
+    const c = str.charCodeAt(i);
+    out[i] = c >= 97 ? c - 87 : c >= 48 ? c - 48 : 0;
+  }
+  return out;
 }
 
 export async function loadAuthorByName(name) {

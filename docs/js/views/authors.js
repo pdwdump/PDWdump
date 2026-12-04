@@ -1,4 +1,5 @@
-// Unified User Directory: All Taxonomy Badges + Global Column-Header Sorting + Full-Timespan Activity Sparkline + True Paginated Endless Scroll
+// Unified User Directory: Powered by Compact Columnar table.json (~210 KB gz for ALL 6,396 users)
+// Zero pagination stutter, exact filtering across ALL taxonomies & status combinations, clickable column sorting!
 
 import { agePill, authorHtml, clockStripHtml, endStateBadge, esc, fmtInt, mountInfiniteList, tzPill, weekStripHtml } from "../api.js";
 
@@ -8,29 +9,29 @@ const FILTERS = [
   { key: "modpet", label: "Modpets", defaultSort: "stickies" },
   { key: "manip", label: "Manipulators", defaultSort: "vote_score" },
   { key: "bots_shills", label: "Bots & Shills", defaultSort: "bot_score" },
-  { key: "trolls", label: "Trolls / Removals", defaultSort: "rem_score" },
+  { key: "trolls", label: "Trolls", defaultSort: "rem_score" },
   { key: "shadow", label: "Shadow", defaultSort: "comments" },
-  { key: "burners", label: "Burners", defaultSort: "burner_rank" },
+  { key: "burner", label: "Burners", defaultSort: "burner_rank" },
   { key: "power", label: "Power Users", defaultSort: "comments" },
 ];
 
 const SORTERS = {
   volume: (a, b) => b.posts + b.comments - (a.posts + a.comments) || b.stickies - a.stickies,
-  bot_score: (a, b) => b.bot_score - a.bot_score || b.entropy - a.entropy || b.comments - a.comments,
-  rem_score: (a, b) => b.rem_score - a.rem_score || b.removed - a.removed,
+  bot_score: (a, b) => b.bot_score - a.bot_score || b.comments - a.comments,
+  rem_score: (a, b) => b.rem_score - a.rem_score || b.rem_rate - a.rem_rate || b.comments - a.comments,
   shill_score: (a, b) => b.shill_score - a.shill_score || b.posts + b.comments - (a.posts + a.comments),
-  vote_score: (a, b) => b.vote_score - a.vote_score || b.silent_boosts + b.flat_jumps - (a.silent_boosts + a.flat_jumps),
+  vote_score: (a, b) => b.vote_score - a.vote_score || b.posts - a.posts,
   burner_rank: (a, b) => b.burner_rank - a.burner_rank || b.burner_score - a.burner_score,
   stickies: (a, b) => b.stickies - a.stickies || b.posts - a.posts,
   posts: (a, b) => b.posts - a.posts,
   comments: (a, b) => b.comments - a.comments,
   cmts_per_day: (a, b) => b.cmts_per_day - a.cmts_per_day || b.comments - a.comments,
-  rem_rate: (a, b) => b.rem_rate - a.rem_rate || b.removed - a.removed,
+  rem_rate: (a, b) => (b.comments >= 25 ? b.rem_rate : -1) - (a.comments >= 25 ? a.rem_rate : -1) || b.rem_score - a.rem_score,
 };
 
-const GLOBAL_SORT_SHARDS = new Set([
-  "bot_score", "rem_score", "shill_score", "posts", "stickies", "comments", "cmts_per_day", "rem_rate", "vote_score",
-]);
+function hasTag(a, tag) {
+  return a.tier === tag || (Array.isArray(a.tags) && a.tags.includes(tag));
+}
 
 export function createAuthorsView(ctx, nav) {
   const state = {
@@ -38,20 +39,11 @@ export function createAuthorsView(ctx, nav) {
     status: "all", // all | active | banned | inactive
     query: "",
     sortKey: "volume",
-    sortDir: -1, // -1 desc, +1 asc
+    sortDir: -1,
     modSortKey: "comments",
     modSortDir: -1,
   };
   let container = null;
-  let activeNetObs = null;
-  let renderSeq = 0;
-
-  function cleanupNetObs() {
-    if (activeNetObs) {
-      activeNetObs.disconnect();
-      activeNetObs = null;
-    }
-  }
 
   function getSubtabs() {
     return FILTERS.map((f) => ({ key: f.key, label: f.label }));
@@ -78,6 +70,20 @@ export function createAuthorsView(ctx, nav) {
   function matchesSpan(a) {
     if (ctx.isFullSpan() || !a.first_day || !a.last_day) return true;
     return a.last_day >= ctx.span.from && a.first_day <= ctx.span.to;
+  }
+
+  function matchesRole(a) {
+    const f = state.filter;
+    if (f === "all") return true;
+    if (f === "mods") return a.tier === "mod" || a.tier === "admin";
+    if (f === "modpet") return hasTag(a, "modpet");
+    if (f === "manip") return hasTag(a, "manip") || a.vote_score >= 55;
+    if (f === "bots_shills") return hasTag(a, "bot") || hasTag(a, "shill") || a.bot_score >= 35 || a.shill_score >= 25;
+    if (f === "trolls") return hasTag(a, "troll") || a.rem_score >= 45;
+    if (f === "shadow") return hasTag(a, "shadow");
+    if (f === "burner") return hasTag(a, "burner") || a.burner_score >= 40;
+    if (f === "power") return a.tier === "power";
+    return true;
   }
 
   function standardThead() {
@@ -123,25 +129,6 @@ export function createAuthorsView(ctx, nav) {
     </tr>`;
   }
 
-  function wireHeaderSort(wrap, onSort) {
-    wrap.querySelectorAll("th[data-sort]").forEach((th) => {
-      th.addEventListener("click", () => {
-        const k = th.dataset.sort;
-        if (state.sortKey === k) state.sortDir *= -1;
-        else {
-          state.sortKey = k;
-          state.sortDir = -1;
-        }
-        onSort();
-      });
-    });
-  }
-
-  function sortArray(arr) {
-    const cmp = SORTERS[state.sortKey] || SORTERS.volume;
-    return [...arr].sort((a, b) => state.sortDir * -1 * cmp(a, b));
-  }
-
   function renderModRosterTable(wrap) {
     const q = state.query.trim().toLowerCase();
     const modRoster = (ctx.manifest.moderators || []).filter(
@@ -180,7 +167,7 @@ export function createAuthorsView(ctx, nav) {
             .map(
               (m) => `<tr>
                 <td>${authorHtml(m.author, "mod")}</td>
-                <td>${m.posts + m.comments > 0 ? endStateBadge(m.end_state, 0) : '<span class="pill pill-regular">no activity</span>'}</td>
+                <td>${m.posts + m.comments > 0 ? endStateBadge(m.end_state, m.gone_days || 0) : '<span class="pill pill-regular">no activity</span>'}</td>
                 <td class="num">${fmtInt(m.posts)}</td>
                 <td class="num">${m.stickies ? `<span style="color:var(--amber)">${fmtInt(m.stickies)}</span>` : "0"}</td>
                 <td class="num">${fmtInt(m.comments)}</td>
@@ -212,12 +199,12 @@ export function createAuthorsView(ctx, nav) {
 
   function render(el) {
     container = el;
-    const totalProfiled = ctx.authorIndex?.total || ctx.manifest.totals.authors_profiled;
+    const allUsers = ctx.authorTable || [];
     el.innerHTML = `
       <div class="view-header">
         <div>
           <h1 class="view-title">User Directory</h1>
-          <div class="view-sub">${fmtInt(totalProfiled)} profiled users · click any column header to sort globally across all users · paginated in 100-user chunks.</div>
+          <div class="view-sub">${fmtInt(allUsers.length)} profiled users · instant filtering across all taxonomies &amp; statuses · click any column header to sort.</div>
         </div>
         <input id="authorSearchInput" class="input" type="search" placeholder="Search username…" value="${esc(state.query)}" />
       </div>
@@ -257,9 +244,7 @@ export function createAuthorsView(ctx, nav) {
       });
     };
 
-    const renderRows = async () => {
-      const mySeq = ++renderSeq;
-      cleanupNetObs();
+    const renderRows = () => {
       const wrap = el.querySelector("#authorTableWrap");
       const q = state.query.trim().toLowerCase();
 
@@ -275,165 +260,46 @@ export function createAuthorsView(ctx, nav) {
         return;
       }
 
-      // Dedicated small role shards (modpet, manip, bots_shills, trolls, shadow, burners, power)
-      if (state.filter !== "all") {
-        if (!ctx.roleAuthors[state.filter]) {
-          wrap.innerHTML = `<div class="muted mono" style="padding:16px">Loading ${esc(state.filter)} shard…</div>`;
-          await ctx.ensureAuthorRole(state.filter);
-          if (mySeq !== renderSeq) return;
-        }
-        const roleList = (ctx.roleAuthors[state.filter] || []).filter(
-          (a) => (!q || a.author.toLowerCase().includes(q)) && matchesSpan(a)
-        );
-        drawStatusBar({
-          all: roleList.length,
-          active: roleList.filter((a) => a.end_state === "active").length,
-          banned: roleList.filter((a) => a.end_state === "banned").length,
-          inactive: roleList.filter((a) => a.end_state === "silent" || a.end_state === "muzzled").length,
-        });
-        const list = sortArray(roleList.filter(matchesStatus));
+      const roleMatched = allUsers.filter(
+        (a) => (!q || a.author.toLowerCase().includes(q)) && matchesSpan(a) && matchesRole(a)
+      );
+      drawStatusBar({
+        all: roleMatched.length,
+        active: roleMatched.filter((a) => a.end_state === "active").length,
+        banned: roleMatched.filter((a) => a.end_state === "banned").length,
+        inactive: roleMatched.filter((a) => a.end_state === "silent" || a.end_state === "muzzled").length,
+      });
 
-        wrap.innerHTML = `
-          <div id="authorStatusLine" class="mono muted" style="font-size:11.5px;margin-bottom:8px"></div>
-          <div class="table-wrap"><table class="data">${standardThead()}<tbody id="authorTbody"></tbody></table></div>
-          <div id="authorSentinel" class="scroll-sentinel">Loading more users…</div>
-        `;
-        wireHeaderSort(wrap, renderRows);
-        mountInfiniteList({
-          targetEl: wrap.querySelector("#authorTbody"),
-          sentinelEl: wrap.querySelector("#authorSentinel"),
-          statusEl: wrap.querySelector("#authorStatusLine"),
-          items: list,
-          pageSize: 40,
-          renderItem: renderStandardRow,
-        });
-        return;
-      }
+      const cmp = SORTERS[state.sortKey] || SORTERS.volume;
+      const list = roleMatched.filter(matchesStatus).sort((a, b) => state.sortDir * -1 * cmp(a, b));
 
-      // ALL USERS
-      const idx = ctx.authorIndex || { total: 0, page_size: 100, pages: 0, counts: { all: 0, active: 0, banned: 0, inactive: 0 }, names: [] };
-
-      // 1) Username search: search lightweight index first & fetch only matching hash buckets
-      if (q) {
-        const matchedEntries = idx.names.filter(([name]) => name.toLowerCase().includes(q));
-        drawStatusBar({
-          all: matchedEntries.length,
-          active: matchedEntries.filter(([, , st]) => st === "active").length,
-          banned: matchedEntries.filter(([, , st]) => st === "banned").length,
-          inactive: matchedEntries.filter(([, , st]) => st === "silent" || st === "muzzled").length,
-        });
-        const statusFiltered = matchedEntries.filter(([, , st]) => {
-          if (state.status === "all") return true;
-          if (state.status === "active") return st === "active";
-          if (state.status === "banned") return st === "banned";
-          return st === "silent" || st === "muzzled";
-        });
-        const topMatches = statusFiltered.slice(0, 40);
-        wrap.innerHTML = `<div class="muted mono" style="padding:14px">Fetching ${topMatches.length} matching user profiles…</div>`;
-        const profs = sortArray(
-          (await Promise.all(topMatches.map(([name]) => ctx.getAuthorProfile(name)))).filter((a) => a && matchesSpan(a))
-        );
-        if (mySeq !== renderSeq) return;
-        wrap.innerHTML = `
-          <div class="mono muted" style="font-size:11.5px;margin-bottom:8px">Showing ${profs.length} of ${fmtInt(statusFiltered.length)} matching users</div>
-          <div class="table-wrap"><table class="data">${standardThead()}<tbody>${profs.map(renderStandardRow).join("")}</tbody></table></div>
-        `;
-        wireHeaderSort(wrap, renderRows);
-        return;
-      }
-
-      // 2) Global column-header sort (Bot, Rem, Shill, Posts, Stickies, Comments, Cmts/Day, Rem %):
-      // Fetch the true global top-150 shard across ALL 6,396 users!
-      if (state.sortKey !== "volume" && GLOBAL_SORT_SHARDS.has(state.sortKey)) {
-        drawStatusBar(idx.counts);
-        if (!ctx.authorSorted[state.sortKey]) {
-          wrap.innerHTML = `<div class="muted mono" style="padding:16px">Loading global top users sorted by ${esc(state.sortKey)}…</div>`;
-          await ctx.ensureAuthorSorted(state.sortKey);
-          if (mySeq !== renderSeq) return;
-        }
-        const list = sortArray(
-          (ctx.authorSorted[state.sortKey] || []).filter((a) => matchesStatus(a) && matchesSpan(a))
-        );
-        wrap.innerHTML = `
-          <div id="authorStatusLine" class="mono muted" style="font-size:11.5px;margin-bottom:8px"></div>
-          <div class="table-wrap"><table class="data">${standardThead()}<tbody id="authorTbody"></tbody></table></div>
-          <div id="authorSentinel" class="scroll-sentinel">Loading more…</div>
-        `;
-        wireHeaderSort(wrap, renderRows);
-        mountInfiniteList({
-          targetEl: wrap.querySelector("#authorTbody"),
-          sentinelEl: wrap.querySelector("#authorSentinel"),
-          statusEl: wrap.querySelector("#authorStatusLine"),
-          items: list,
-          pageSize: 40,
-          renderItem: renderStandardRow,
-        });
-        return;
-      }
-
-      // 3) Default paginated All Users browsing by Total Activity (100 users fetched per scroll page!)
-      drawStatusBar(idx.counts);
       wrap.innerHTML = `
         <div id="authorStatusLine" class="mono muted" style="font-size:11.5px;margin-bottom:8px"></div>
         <div class="table-wrap"><table class="data">${standardThead()}<tbody id="authorTbody"></tbody></table></div>
-        <div id="authorSentinel" class="scroll-sentinel">Scroll to fetch next 100 users…</div>
+        <div id="authorSentinel" class="scroll-sentinel">Loading more users…</div>
       `;
-      wireHeaderSort(wrap, renderRows);
-      const tbody = wrap.querySelector("#authorTbody");
-      const sentinel = wrap.querySelector("#authorSentinel");
-      const statusLine = wrap.querySelector("#authorStatusLine");
 
-      let nextPage = 0;
-      let loadedRawCount = 0;
-      let displayedCount = 0;
-      let loading = false;
-
-      const fetchNextPage = async () => {
-        if (loading || nextPage >= idx.pages) {
-          if (nextPage >= idx.pages) sentinel.style.display = "none";
-          return;
-        }
-        loading = true;
-        sentinel.textContent = `Fetching page ${nextPage + 1} of ${idx.pages}…`;
-        try {
-          const pageItems = await ctx.ensureAuthorPage(nextPage);
-          if (mySeq !== renderSeq) return;
-          nextPage += 1;
-          loadedRawCount += pageItems.length;
-          const matched = pageItems.filter((a) => matchesStatus(a) && matchesSpan(a));
-          tbody.insertAdjacentHTML("beforeend", matched.map(renderStandardRow).join(""));
-          displayedCount += matched.length;
-          statusLine.textContent = `Showing ${fmtInt(displayedCount)} matching users (${fmtInt(loadedRawCount)} of ${fmtInt(idx.total)} fetched · page ${nextPage}/${idx.pages})`;
-
-          if (nextPage >= idx.pages) {
-            sentinel.style.display = "none";
-            cleanupNetObs();
-          } else {
-            sentinel.textContent = `Scroll or click to load next 100 users (page ${nextPage + 1}/${idx.pages})…`;
+      wrap.querySelectorAll("th[data-sort]").forEach((th) => {
+        th.addEventListener("click", () => {
+          const k = th.dataset.sort;
+          if (state.sortKey === k) state.sortDir *= -1;
+          else {
+            state.sortKey = k;
+            state.sortDir = -1;
           }
-          if (displayedCount < 15 && nextPage < idx.pages) {
-            loading = false;
-            await fetchNextPage();
-            return;
-          }
-        } finally {
-          loading = false;
-        }
-      };
+          renderRows();
+        });
+      });
 
-      sentinel.onclick = () => fetchNextPage();
-      await fetchNextPage();
-      if (mySeq !== renderSeq) return;
-
-      if (nextPage < idx.pages && typeof IntersectionObserver !== "undefined") {
-        activeNetObs = new IntersectionObserver(
-          (entries) => {
-            if (entries.some((e) => e.isIntersecting)) fetchNextPage();
-          },
-          { rootMargin: "260px 0px" }
-        );
-        activeNetObs.observe(sentinel);
-      }
+      mountInfiniteList({
+        targetEl: wrap.querySelector("#authorTbody"),
+        sentinelEl: wrap.querySelector("#authorSentinel"),
+        statusEl: wrap.querySelector("#authorStatusLine"),
+        items: list,
+        pageSize: 40,
+        emptyHtml: `<tr><td colspan="14" class="muted" style="text-align:center;padding:18px">No users match the current filter combination.</td></tr>`,
+        renderItem: renderStandardRow,
+      });
     };
 
     el.querySelector("#authorSearchInput").addEventListener("input", (e) => {

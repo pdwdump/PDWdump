@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import shutil
 import sqlite3
 import time
 from datetime import datetime, timezone
@@ -28,6 +29,19 @@ def _month_bounds_ms(ym: str) -> tuple[int, int]:
     else:
         end = datetime(y, m + 1, 1, tzinfo=timezone.utc)
     return int(start.timestamp() * 1000), int(end.timestamp() * 1000)
+
+
+_B36 = "0123456789abcdefghijklmnopqrstuvwxyz"
+
+
+def _encode_spark(vals: list[int]) -> str:
+    """Encode an activity bar array into 1 base-36 char per bin (0..35) for ultra-compact table.json."""
+    if not vals:
+        return ""
+    mx = max(vals)
+    if mx <= 0:
+        return "0" * len(vals)
+    return "".join(_B36[min(35, int(round(35.0 * v / mx)))] if v > 0 else "0" for v in vals)
 
 
 def _djb2_bucket(name: str) -> str:
@@ -125,39 +139,62 @@ def main() -> None:
     json_bytes += _write_json(args.out / "posts_hub.json", exports["posts_hub"])
     json_bytes += _write_json(args.out / "comments_hub.json", exports["comments_hub"])
     json_bytes += _write_json(args.out / "ops.json", exports["ops"])
-    json_bytes += _write_json(args.out / "clique_exchanges.json", exports["clique_exchanges"])
 
-    # Remove legacy monolithic authors.json if present
-    legacy_authors = args.out / "authors.json"
-    if legacy_authors.exists():
-        legacy_authors.unlink()
+    # Clean up legacy clique_exchanges.json & old fragmented author pagination folders
+    for old_p in (args.out / "clique_exchanges.json", args.out / "authors.json"):
+        if old_p.exists():
+            old_p.unlink()
 
-    # Paginated author shards
     authors_dir = args.out / "authors"
-    names_index = [
-        [a["author"], a.get("tier", "regular"), a.get("end_state", "active"), a.get("gone_days", 0)]
+    for old_sub in ("pages", "sorted"):
+        sub_p = authors_dir / old_sub
+        if sub_p.exists():
+            shutil.rmtree(sub_p)
+    for old_f in ("index.json", "modpet.json", "manip.json", "shadow.json", "power.json"):
+        fp = authors_dir / old_f
+        if fp.exists():
+            fp.unlink()
+
+    # Modernized ultra-compact User Directory table: ALL 6,396 users in ONE ~210 KB gzipped positional-array file!
+    # Enables instant, 0-stutter, exact sorting & filtering by any combination of taxonomy, status, search & date span.
+    # Columns: [author, tier, tags_csv, end_state, gone_days, first_day, last_day, posts, stickies, comments,
+    #           cmts_per_day, karma, avg_cmt_score, threads, rem_rate, bot_score, rem_score, shill_score,
+    #           vote_score, burner_score, burner_rank, joined, tz, hrs_b36, wk_b36, shill_target]
+    table_rows = [
+        [
+            a["author"],
+            a.get("tier", "regular"),
+            ",".join(a.get("tags", [])),
+            a.get("end_state", "active"),
+            a.get("gone_days", 0),
+            a.get("first_day", ""),
+            a.get("last_day", ""),
+            a.get("posts", 0),
+            a.get("stickies", 0),
+            a.get("comments", 0),
+            a.get("cmts_per_day", 0),
+            a.get("karma", 0),
+            a.get("avg_cmt_score", 0),
+            a.get("threads", 0),
+            a.get("rem_rate", 0),
+            a.get("bot_score", 0),
+            a.get("rem_score", 0),
+            a.get("shill_score", 0),
+            a.get("vote_score", 0),
+            a.get("burner_score", 0),
+            a.get("burner_rank", 0),
+            a.get("joined") or "",
+            a.get("tz", ""),
+            _encode_spark(a.get("hours_24", [])),
+            _encode_spark(a.get("weekly", [])),
+            a.get("shill_target", ""),
+        ]
         for a in all_by_vol
     ]
-    all_counts = {
-        "all": len(all_by_vol),
-        "active": sum(1 for a in all_by_vol if a.get("end_state", "active") == "active"),
-        "banned": sum(1 for a in all_by_vol if a.get("end_state") == "banned"),
-        "inactive": sum(1 for a in all_by_vol if a.get("end_state") in ("silent", "muzzled")),
-    }
-    json_bytes += _write_json(
-        authors_dir / "index.json",
-        {"total": len(all_by_vol), "page_size": page_size, "pages": num_pages, "counts": all_counts, "names": names_index},
-    )
-    for p_idx in range(num_pages):
-        chunk = all_by_vol[p_idx * page_size : (p_idx + 1) * page_size]
-        json_bytes += _write_json(authors_dir / "pages" / f"{p_idx}.json", chunk)
+    json_bytes += _write_json(authors_dir / "table.json", {"rows": table_rows})
 
-    # Dedicated small role/view shards so EVERY taxonomy badge is viewable in User Directory without downloading 6 MB!
+    # Keep only the 3 rich-reasons shards needed by Bots & Shills, Burners, and Comments->Removals
     role_shards = {
-        "modpet": [a for a in all_by_vol if a.get("tier") == "modpet" or "modpet" in a.get("tags", [])],
-        "manip": [a for a in all_by_vol if a.get("tier") == "manip" or "manip" in a.get("tags", []) or a.get("vote_score", 0) >= 55],
-        "shadow": [a for a in all_by_vol if a.get("tier") == "shadow" or "shadow" in a.get("tags", [])],
-        "power": [a for a in all_by_vol if a.get("tier") == "power"],
         "bots_shills": [
             a for a in all_by_vol
             if a.get("tier") in ("bot", "shill")
@@ -182,22 +219,6 @@ def main() -> None:
     }
     for r_key, r_list in role_shards.items():
         json_bytes += _write_json(authors_dir / f"{r_key}.json", r_list)
-
-    # Pre-sorted global top-150 shards per column so clicking ANY column header in All Users sorts across ALL 6,396 users!
-    sort_specs = {
-        "bot_score": lambda a: (a.get("bot_score", 0), a.get("entropy", 0), a.get("comments", 0)),
-        "rem_score": lambda a: (a.get("rem_score", 0), a.get("removed", 0)),
-        "shill_score": lambda a: (a.get("shill_score", 0), a.get("posts", 0) + a.get("comments", 0)),
-        "posts": lambda a: (a.get("posts", 0), a.get("stickies", 0)),
-        "stickies": lambda a: (a.get("stickies", 0), a.get("posts", 0)),
-        "comments": lambda a: (a.get("comments", 0), a.get("cmts_per_day", 0)),
-        "cmts_per_day": lambda a: (a.get("cmts_per_day", 0), a.get("comments", 0)),
-        "rem_rate": lambda a: (a.get("rem_rate", 0) if a.get("comments", 0) >= 25 else 0, a.get("removed", 0)),
-        "vote_score": lambda a: (a.get("vote_score", 0), a.get("silent_boosts", 0) + a.get("flat_jumps", 0)),
-    }
-    for skey, sfn in sort_specs.items():
-        top_sorted = sorted(compact_authors, key=sfn, reverse=True)[:150]
-        json_bytes += _write_json(authors_dir / "sorted" / f"{skey}.json", top_sorted)
 
     # 64 hash buckets for single-user drawer lookups (~95 KB raw / ~12 KB gz each)
     hash_buckets: dict[str, dict[str, dict]] = {}

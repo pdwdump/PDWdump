@@ -1,4 +1,4 @@
-// Timespan Explorer: Dedicated Local Timespan Selector (defaults to Past 7 Days) + Calendar + Top Posts, Most Discussed, Stickies, Top Comments, Vote Anomalies & Removals/Bans
+// Timespan Explorer: Smart Chart Granularity (Hourly for 1–7d, Daily for 8–45d, Weekly for >45d) + Left/Right Jog Arrows + Calendar + Top Posts & Most Discussed
 
 import {
   authorHtml,
@@ -11,6 +11,12 @@ import {
 import { renderChart, renderHourlyChart } from "../charts.js";
 
 const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+function addDays(dayStr, delta) {
+  const d = new Date(dayStr + "T00:00:00Z");
+  d.setUTCDate(d.getUTCDate() + delta);
+  return d.toISOString().slice(0, 10);
+}
 
 export function createDailyView(ctx, nav) {
   const daysList = ctx.manifest.calendar || [];
@@ -65,6 +71,27 @@ export function createDailyView(ctx, nav) {
     state.pickerMonth = state.to.slice(0, 7);
   }
 
+  function jogSpan(dir) {
+    const spanLen = Math.max(1, getSpanDays().length);
+    const step = state.preset === "1d" ? 1 : state.preset === "7d" ? 7 : state.preset === "14d" ? 14 : state.preset === "30d" ? 30 : spanLen;
+    let newFrom = addDays(state.from, dir * step);
+    let newTo = addDays(state.to, dir * step);
+    if (newFrom < minDay) {
+      newFrom = minDay;
+      newTo = addDays(minDay, step - 1);
+      if (newTo > latestDay) newTo = latestDay;
+    }
+    if (newTo > latestDay) {
+      newTo = latestDay;
+      newFrom = addDays(latestDay, -(step - 1));
+      if (newFrom < minDay) newFrom = minDay;
+    }
+    state.from = newFrom;
+    state.to = newTo;
+    state.pickerMonth = state.to.slice(0, 7);
+    if (container) render(container);
+  }
+
   function selectDay(day) {
     if (!dayMap.has(day)) return;
     state.preset = "1d";
@@ -89,7 +116,10 @@ export function createDailyView(ctx, nav) {
   function render(el) {
     container = el;
     const spanDays = getSpanDays();
-    const isSingle = spanDays.length === 1;
+    const canJogBack = state.from > minDay;
+    const canJogFwd = state.to < latestDay;
+    const jogStepLbl = state.preset === "1d" ? "1d" : state.preset === "7d" ? "7d" : state.preset === "14d" ? "14d" : state.preset === "30d" ? "30d" : `${spanDays.length}d`;
+
     const totPosts = spanDays.reduce((s, d) => s + d.posts, 0);
     const totCmts = spanDays.reduce((s, d) => s + d.comments, 0);
     const totStickies = spanDays.reduce((s, d) => s + d.stickies, 0);
@@ -123,12 +153,12 @@ export function createDailyView(ctx, nav) {
       <div class="view-header">
         <div>
           <h1 class="view-title">Timespan Explorer</h1>
-          <div class="view-sub">Inspect any window from a single day up to the full archive (defaults to past 7 days). Independent of the sitewide span bar.</div>
+          <div class="view-sub">Auto-scales chart granularity (Hourly for 1–7d · Daily for 8–45d · Weekly for &gt;45d). Use ‹ / › arrows to step across windows.</div>
         </div>
         <input id="tsSearch" class="input" type="search" placeholder="Filter titles, users, text…" value="${esc(state.query)}" />
       </div>
 
-      <!-- Dedicated Timespan Selector + Compact Month Calendar -->
+      <!-- Dedicated Timespan Selector + Jog Arrows + Compact Month Calendar -->
       <div class="card" style="margin-bottom:14px">
         <div class="daily-top-grid">
           <div>
@@ -150,17 +180,27 @@ export function createDailyView(ctx, nav) {
           </div>
 
           <div style="display:flex;flex-direction:column;gap:12px">
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
-              <div class="seg-bar" id="tsPresetBar">
-                ${[
-                  ["7d", "Past 7d"],
-                  ["14d", "Past 14d"],
-                  ["30d", "Past 30d"],
-                  ["1d", "Single Day"],
-                  ["all", "All"],
-                ]
-                  .map(([k, lbl]) => `<button class="seg-btn ${state.preset === k ? "active" : ""}" data-preset="${k}">${lbl}</button>`)
-                  .join("")}
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                <div class="seg-bar" id="tsPresetBar">
+                  ${[
+                    ["7d", "Past 7d"],
+                    ["14d", "Past 14d"],
+                    ["30d", "Past 30d"],
+                    ["1d", "Single Day"],
+                    ["all", "All"],
+                  ]
+                    .map(([k, lbl]) => `<button class="seg-btn ${state.preset === k ? "active" : ""}" data-preset="${k}">${lbl}</button>`)
+                    .join("")}
+                </div>
+                ${
+                  state.preset !== "all"
+                    ? `<div style="display:inline-flex;gap:4px">
+                        <button class="btn btn-sm" id="tsJogBack" ${canJogBack ? "" : "disabled"} title="Jog back ${jogStepLbl}">‹ ${jogStepLbl}</button>
+                        <button class="btn btn-sm" id="tsJogFwd" ${canJogFwd ? "" : "disabled"} title="Jog forward ${jogStepLbl}">${jogStepLbl} ›</button>
+                      </div>`
+                    : ""
+                }
               </div>
               <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
                 <input type="date" id="tsFrom" class="input" value="${state.from}" min="${minDay}" max="${latestDay}" />
@@ -199,6 +239,10 @@ export function createDailyView(ctx, nav) {
         render(container);
       });
     });
+    const jb = container.querySelector("#tsJogBack");
+    const jf = container.querySelector("#tsJogFwd");
+    if (jb) jb.addEventListener("click", () => jogSpan(-1));
+    if (jf) jf.addEventListener("click", () => jogSpan(1));
     container.querySelector("#tsFrom").addEventListener("change", (e) => {
       if (!e.target.value) return;
       state.from = e.target.value;
@@ -225,11 +269,10 @@ export function createDailyView(ctx, nav) {
     const mySeq = ++loadSeq;
     const wrap = container.querySelector("#tsBodyWrap");
     const spanDays = getSpanDays();
-    const isSingle = spanDays.length === 1;
+    const isHourlyMode = spanDays.length <= 7;
+    const isWeeklyMode = spanDays.length > 45;
     const inLocalSpan = (d) => d && d >= state.from && d <= state.to;
 
-    // For single day OR <= 14 days, load daily dossiers (cached, ~15 KB each) so Top Comments, Stickies & Removals are exact!
-    // For > 14 days, load the latest 7 days of dossiers for removals/top_comments + use posts_hub & ops for full span.
     const daysToFetch = spanDays.length <= 14 ? spanDays.map((d) => d.day) : spanDays.slice(-7).map((d) => d.day);
     wrap.innerHTML = `<div class="card mono muted" style="text-align:center;padding:22px">Loading timespan data (${state.from} → ${state.to})…</div>`;
     const dossiers = await Promise.all(daysToFetch.map((d) => loadDay(d).catch(() => null)));
@@ -243,21 +286,17 @@ export function createDailyView(ctx, nav) {
 
     const topPosts = (hub.top_score || []).filter((p) => inLocalSpan(p.day) && matchText(p.title, p.author, p.domain));
     const mostDiscussed = (hub.top_comments || []).filter((p) => inLocalSpan(p.day) && matchText(p.title, p.author, p.domain));
-
     const allStickies = validDossiers
       .flatMap((d) => (d.stickies || []).map((p) => ({ ...p, day: d.day, month: d.month })))
       .filter((p) => matchText(p.title, p.author, p.domain))
       .sort((a, b) => b.peak_score - a.peak_score);
-
     const allTopCmts = validDossiers
       .flatMap((d) => (d.top_comments || []).map((c) => ({ ...c, day: d.day, month: d.month })))
       .filter((c) => matchText(c.text, c.author, c.post_title))
       .sort((a, b) => b.score - a.score);
-
     const allRemovals = validDossiers
       .flatMap((d) => (d.removals || []).map((rm) => ({ ...rm, day: d.day, month: d.month })))
       .filter((rm) => matchText(rm.snippet, rm.author, rm.post_title, rm.source));
-
     const allBannedUsers = validDossiers
       .flatMap((d) => (d.banned_users || []).map((u) => ({ ...u, day: d.day })))
       .filter((u) => matchText(u.author));
@@ -275,10 +314,16 @@ export function createDailyView(ctx, nav) {
       { key: "removals", label: `Removals & Bans (${allRemovals.length} · ${allBannedUsers.length} users)` },
     ];
 
+    const chartHeading = isHourlyMode
+      ? `Hourly Activity, Stickies & Comment Removals (${esc(state.from)}${spanDays.length > 1 ? ` → ${esc(state.to)}` : ""})`
+      : isWeeklyMode
+      ? `Weekly Activity, Comment Removals & User Bans (${esc(state.from)} → ${esc(state.to)})`
+      : `Daily Activity, Comment Removals & User Bans (${esc(state.from)} → ${esc(state.to)})`;
+
     wrap.innerHTML = `
       <div class="card">
         <div class="card-head">
-          <div class="card-title">${isSingle ? `24-Hour UTC Activity &amp; Comment Removals (${esc(state.from)})` : `Daily Activity, Comment Removals &amp; User Bans (${esc(state.from)} → ${esc(state.to)})`}</div>
+          <div class="card-title">${chartHeading}</div>
           <div id="tsStatus" class="mono muted" style="font-size:11.5px"></div>
         </div>
         <div class="chart-box-sm" style="margin-bottom:14px"><canvas id="tsMainChart"></canvas></div>
@@ -292,9 +337,73 @@ export function createDailyView(ctx, nav) {
       </div>
     `;
 
-    // Render either 24h Hourly chart (for single day) OR Daily Activity + Removals + Bans chart (for multi-day span)
-    if (isSingle && validDossiers[0]) {
+    // Smart Chart Granularity: Hourly (1–7d) | Daily (8–45d) | Weekly (>45d)
+    if (spanDays.length === 1 && validDossiers[0]) {
       renderHourlyChart("tsMainChart", validDossiers[0].hourly);
+    } else if (isHourlyMode && validDossiers.length) {
+      const labels = [];
+      const cmts = [];
+      const posts = [];
+      const rems = [];
+      const stickies = [];
+      for (const d of validDossiers) {
+        const md = d.day.slice(5);
+        for (let h = 0; h < 24; h++) {
+          labels.push(`${md} ${String(h).padStart(2, "0")}h`);
+          cmts.push((d.hourly?.comments || [])[h] || 0);
+          posts.push((d.hourly?.posts || [])[h] || 0);
+          rems.push((d.hourly?.removals || [])[h] || 0);
+          stickies.push((d.hourly?.stickies || [])[h] || 0);
+        }
+      }
+      renderChart("tsMainChart", {
+        type: "bar",
+        data: {
+          labels,
+          datasets: [
+            { label: "Comments/hr", data: cmts, backgroundColor: "rgba(34, 211, 238, 0.32)", borderColor: "#22d3ee", borderWidth: 1, yAxisID: "y" },
+            { label: "Posts/hr", data: posts, backgroundColor: "rgba(167, 139, 250, 0.42)", borderColor: "#a78bfa", borderWidth: 1, yAxisID: "y" },
+            { type: "line", label: "Removals/hr", data: rems, borderColor: "#fb7185", backgroundColor: "rgba(251, 113, 133, 0.14)", fill: true, tension: 0.2, pointRadius: 0, borderWidth: 1.8, yAxisID: "y1" },
+            { type: "line", label: "Stickies/hr", data: stickies, borderColor: "#f59e0b", borderDash: [4, 3], tension: 0.2, pointRadius: 0, borderWidth: 1.4, yAxisID: "y1" },
+          ],
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          animation: { duration: 180 },
+          plugins: { legend: { labels: { color: "#b5c0d2", font: { family: "'IBM Plex Mono', monospace", size: 10.5 }, boxWidth: 10 } } },
+          scales: {
+            x: { grid: { color: "rgba(35,45,63,0.35)" }, ticks: { maxTicksLimit: 14, color: "#79879e", font: { family: "'IBM Plex Mono', monospace", size: 10 } } },
+            y: { grid: { color: "rgba(35,45,63,0.5)" }, ticks: { color: "#79879e", font: { family: "'IBM Plex Mono', monospace", size: 10 } } },
+            y1: { position: "right", beginAtZero: true, grid: { drawOnChartArea: false }, ticks: { color: "#fb7185", font: { family: "'IBM Plex Mono', monospace", size: 10 } } },
+          },
+        },
+      });
+    } else if (isWeeklyMode) {
+      const wkRows = (ctx.manifest.vitality_weekly || []).filter((w) => w.start_day <= state.to && addDays(w.start_day, 6) >= state.from);
+      renderChart("tsMainChart", {
+        type: "bar",
+        data: {
+          labels: wkRows.map((w) => w.start_day.slice(5)),
+          datasets: [
+            { label: "Weekly Comments", data: wkRows.map((w) => w.comments), backgroundColor: "rgba(34, 211, 238, 0.30)", borderColor: "#22d3ee", borderWidth: 1, yAxisID: "y" },
+            { label: "Weekly Posts", data: wkRows.map((w) => w.posts), backgroundColor: "rgba(167, 139, 250, 0.42)", borderColor: "#a78bfa", borderWidth: 1, yAxisID: "y" },
+            { type: "line", label: "Weekly Removals", data: wkRows.map((w) => w.removals), borderColor: "#fb7185", backgroundColor: "rgba(251, 113, 133, 0.14)", fill: true, tension: 0.22, pointRadius: 2, yAxisID: "y1" },
+            { type: "line", label: "Weekly Bans", data: wkRows.map((w) => (w.departed_banned || 0) + (w.departed_muzzled || 0)), borderColor: "#f59e0b", borderDash: [4, 3], tension: 0.22, pointRadius: 2, yAxisID: "y1" },
+          ],
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          animation: { duration: 180 },
+          plugins: { legend: { labels: { color: "#b5c0d2", font: { family: "'IBM Plex Mono', monospace", size: 10.5 }, boxWidth: 10 } } },
+          scales: {
+            x: { grid: { color: "rgba(35,45,63,0.45)" }, ticks: { color: "#79879e", font: { family: "'IBM Plex Mono', monospace", size: 10 } } },
+            y: { grid: { color: "rgba(35,45,63,0.5)" }, ticks: { color: "#79879e", font: { family: "'IBM Plex Mono', monospace", size: 10 } } },
+            y1: { position: "right", beginAtZero: true, grid: { drawOnChartArea: false }, ticks: { color: "#fb7185", font: { family: "'IBM Plex Mono', monospace", size: 10 } } },
+          },
+        },
+      });
     } else {
       renderChart("tsMainChart", {
         type: "bar",
@@ -311,9 +420,7 @@ export function createDailyView(ctx, nav) {
           responsive: true,
           maintainAspectRatio: false,
           animation: { duration: 180 },
-          plugins: {
-            legend: { labels: { color: "#b5c0d2", font: { family: "'IBM Plex Mono', monospace", size: 10.5 }, boxWidth: 10 } },
-          },
+          plugins: { legend: { labels: { color: "#b5c0d2", font: { family: "'IBM Plex Mono', monospace", size: 10.5 }, boxWidth: 10 } } },
           scales: {
             x: { grid: { color: "rgba(35,45,63,0.5)" }, ticks: { color: "#79879e", font: { family: "'IBM Plex Mono', monospace", size: 10 } } },
             y: { grid: { color: "rgba(35,45,63,0.5)" }, ticks: { color: "#79879e", font: { family: "'IBM Plex Mono', monospace", size: 10 } } },

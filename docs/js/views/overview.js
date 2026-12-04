@@ -6,11 +6,13 @@ import {
   endStateBadge,
   esc,
   fmtInt,
+  tzPill,
   weekStripHtml,
 } from "../api.js";
 import {
   heatmapHtml,
   renderSpanDailyChart,
+  renderWeeklyHHIChart,
 } from "../charts.js";
 
 export function createOverviewView(ctx, nav) {
@@ -32,6 +34,11 @@ export function createOverviewView(ctx, nav) {
     const bc = ctx.manifest.totals.badge_counts || ctx.manifest.totals.tier_counts || {};
     const hl = ctx.manifest.overview_highlights || {};
     const globalHeatmap = ctx.manifest.global_heatmap || [];
+    const ss = ctx.manifest.shift_summary || {};
+    const monopolists = ctx.manifest.top_sticky_monopolists || [];
+    const hhiVals = (ctx.manifest.weekly_hhi || []).map((x) => (x.hhi <= 1 ? Math.round(x.hhi * 10000) : Math.round(x.hhi)));
+    const meanHhi = hhiVals.length ? Math.round(hhiVals.reduce((a, x) => a + x, 0) / hhiVals.length) : "—";
+    const peakHhi = hhiVals.length ? Math.max(...hhiVals) : "—";
 
     const burners = (hl.top_burners || []).filter((a) => a.last_day >= from && a.first_day <= to);
     const topBots = hl.top_bots || [];
@@ -144,16 +151,53 @@ export function createOverviewView(ctx, nav) {
         </div>
       </div>
 
-      <!-- Mod Shift Heatmap Preview -->
+      <!-- Shift Heatmap, Weekly HHI & Top 25 Sticky Monopolists -->
       <div class="card" style="margin-bottom:14px">
         <div class="card-head">
           <div>
-            <div class="card-title">Sticky Placement Schedule (7×24 UTC)</div>
-            <div class="card-sub">Clock-aligned clusters expose editorial mod shifts across all ${fmtInt(ctx.manifest.totals.stickies)} real stickies.</div>
+            <div class="card-title">Mod Shift Schedule (7×24 UTC) &amp; Sticky Concentration (HHI)</div>
+            <div class="card-sub">Editorial shift patterns &amp; sticky-slot monopoly across all ${fmtInt(ctx.manifest.totals.stickies)} real stickies.</div>
           </div>
-          <button class="btn btn-sm" id="ovGoVotesBtn">Vote Irregularities →</button>
+          <div style="display:flex;gap:6px">
+            <button class="btn btn-sm" id="ovGoModsRosterBtn">24 Moderators →</button>
+            <button class="btn btn-sm" id="ovGoVotesBtn">Vote Irregularities →</button>
+          </div>
         </div>
-        ${heatmapHtml(globalHeatmap)}
+
+        <div style="background:var(--surface-2);border:1px solid var(--border);border-radius:8px;padding:10px 12px;margin-bottom:12px;font-size:12px;line-height:1.5;color:var(--ink-soft)">
+          Out of <b>${fmtInt(ss.unique_sticky_authors || 0)}</b> users who ever received a sticky, the <b>#1 account holds ${ss.top1_share_pct ?? "—"}%</b>, the <b>top 5 control ${ss.top5_share_pct ?? "—"}%</b>, the <b>top 10 control ${ss.top10_share_pct ?? "—"}%</b>, and the <b>top 25 control ${ss.top25_share_pct ?? "—"}%</b> of all stickies.
+          Pinning peaks during <b>${esc(ss.peak_4h_utc || "—")} (${ss.peak_4h_pct ?? "—"}%)</b> — <b>${ss.peak_to_quiet_ratio ?? "—"}×</b> higher than overnight <b>${esc(ss.quiet_4h_utc || "—")} (${ss.quiet_4h_pct ?? "—"}%)</b>.
+          Weekday avg: <b>${ss.weekday_avg_stickies ?? "—"}</b> vs Weekend avg: <b>${ss.weekend_avg_stickies ?? "—"}</b> · Weekly HHI (0–10,000): avg <b>${meanHhi}</b>, peak <b>${peakHhi}</b>.
+        </div>
+
+        <div class="grid-2" style="margin-bottom:14px">
+          <div>
+            <div class="kpi-label" style="margin-bottom:6px">All-Time Sticky Placement Heatmap (7×24 UTC)</div>
+            ${heatmapHtml(globalHeatmap)}
+          </div>
+          <div>
+            <div class="kpi-label" style="margin-bottom:6px">Weekly Sticky-Author Concentration (HHI)</div>
+            <div class="chart-box-sm"><canvas id="ovHhiChart"></canvas></div>
+          </div>
+        </div>
+
+        <div class="kpi-label" style="margin-bottom:6px">Top 25 Sticky Monopolists (Control ${ss.top25_share_pct ?? "—"}% of All Stickies)</div>
+        <div class="table-wrap" style="max-height:310px;overflow-y:auto"><table class="data">
+          <thead><tr><th>#</th><th>User</th><th>Est. TZ</th><th class="num">Stickies ↓</th><th class="num">Site Share</th></tr></thead>
+          <tbody>
+            ${monopolists
+              .map(
+                (m, idx) => `<tr>
+                  <td class="mono muted">${idx + 1}</td>
+                  <td>${authorHtml(m.author, m.tier)}</td>
+                  <td>${tzPill(m.tz)}</td>
+                  <td class="num"><span style="color:var(--amber);font-weight:600">${fmtInt(m.stickies)}</span></td>
+                  <td class="num mono">${m.share_pct}%</td>
+                </tr>`
+              )
+              .join("")}
+          </tbody>
+        </table></div>
       </div>
 
       <!-- Recent & Consequential Burners & Walkaways (secondary) -->
@@ -199,12 +243,14 @@ export function createOverviewView(ctx, nav) {
     `;
 
     renderSpanDailyChart("ovDailyChart", days, (clickedDay) => nav.openDay(clickedDay));
+    renderWeeklyHHIChart("ovHhiChart", ctx.manifest.weekly_hhi || []);
 
     el.querySelector("#ovGoVitalityBtn").addEventListener("click", () => nav.go("vitality"));
     el.querySelector("#ovGoDailyBtn").addEventListener("click", () => nav.openDay(to));
     el.querySelector("#ovGoBurnersBtn").addEventListener("click", () => nav.go("burners"));
     el.querySelector("#ovGoBotsBtn").addEventListener("click", () => nav.go("bots"));
     el.querySelector("#ovGoModsBtn").addEventListener("click", () => nav.openUsersSubtab("modpet"));
+    el.querySelector("#ovGoModsRosterBtn").addEventListener("click", () => nav.openUsersSubtab("mods"));
     el.querySelector("#ovGoDomainsBtn").addEventListener("click", () => nav.go("domains"));
     el.querySelector("#ovGoVotesBtn").addEventListener("click", () => nav.go("votes"));
   }
