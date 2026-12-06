@@ -10,6 +10,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import math
 import json
 import shutil
 import sqlite3
@@ -256,6 +257,9 @@ def main() -> None:
     authors = analyzer.build_author_profiles(cdata)
     insights = InsightBuilder(conn, analyzer, cdata).run()
     ib_counts = insights.pop("_author_counts")
+    # Repost-race favoritism: an account whose later reposts take the sticky from a live original
+    # at >= 2x the everyone-else rate (binomial z >= 3, 10+ wins) is also a sticky favorite.
+    race_base = (insights["sticky"]["races"]["tier_rates"]["other"]["win_rate"] or 0) / 100
     for a in authors:
         nm = a["author"]
         a["later_wins"] = ib_counts["later_wins"].get(nm, 0)
@@ -264,6 +268,17 @@ def main() -> None:
         camp = ib_counts["campaign_of"].get(nm)
         chain = ib_counts["chain_of"].get(nm)
         tags = list(a.get("tags", []))
+        lw, la = a["later_wins"], a["later_attempts"]
+        if race_base and la and a.get("tier") not in ("mod", "admin", "modpet") and "modpet" not in tags:
+            zr = (lw - la * race_base) / math.sqrt(la * race_base * (1 - race_base))
+            if lw >= 10 and zr >= 3 and lw / la >= 2 * race_base:
+                if a.get("tier") in ("bot", "shill", "troll", "burner") and a["tier"] not in tags:
+                    tags.insert(0, a["tier"])
+                a["tier"] = "modpet"
+                analyzer.priv_map[nm] = "modpet"
+                a.setdefault("power_reasons", []).append(
+                    f"modpet: reposts won the sticky {lw}/{la} times ({100 * lw / la:.1f}% vs {100 * race_base:.1f}% norm)"
+                )
         if camp is not None:
             a["campaigns"] = sorted(camp)
             tags.append("campaign")

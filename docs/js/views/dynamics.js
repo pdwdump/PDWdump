@@ -131,7 +131,7 @@ export function createDynamicsView(ctx, nav) {
     const last = e[e.length - 1]?.mean || 1;
     body.innerHTML = `
       ${callout(
-        `Top-level comments ranked by arrival order within their thread. The first ten comments average <b>${first.toFixed(2)}</b> points; comments arriving after the 25th average <b>${last.toFixed(2)}</b> (${(first / Math.max(0.01, last)).toFixed(1)}×). Arriving early pays, which is the motive behind /new sniping (see Bots &amp; Shills → /new Snipers).`
+        `Top-level comments ranked by arrival order within their thread. The first ten comments average <b>${first.toFixed(2)}</b> points; comments arriving after the 25th average <b>${last.toFixed(2)}</b> (${(first / Math.max(0.01, last)).toFixed(1)}×). Arriving early pays, which is the motive behind /new sniping (see <span class="link-go" data-go="bots:snipers">Bots &amp; Shills → /new Snipers</span>).`
       )}
       <div class="chart-box-sm"><canvas id="dyEarlyChart"></canvas></div>
       <div class="muted" style="font-size:11.5px;margin-top:8px">Final comment scores; removed and deleted comments excluded. Medians are ${e.map((x) => x.med).join(" / ")} (scores are small integers, so the mean shows the gradient better).</div>

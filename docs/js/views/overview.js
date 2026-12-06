@@ -113,8 +113,8 @@ export function createOverviewView(ctx, nav) {
             bigColor: "var(--amber)",
             line: `Posts still small at first sight reach a median <b>${fmtInt(H.sticky_med12)}</b> points at 12h if stickied, vs <b>${fmtInt(H.never_med12)}</b> if never stickied.`,
             note: `Median score just before the first sticky sighting: ${H.median_score_before_sticky ?? "—"}. Mods pick from /new; the sticky makes the score.`,
-            go: "sticky",
-            goLabel: "Sticky Economy",
+            go: "sticky:value",
+            goLabel: "Value of a Sticky",
           })}
           ${findingTile({
             kicker: "Modpets",
@@ -122,7 +122,7 @@ export function createOverviewView(ctx, nav) {
             bigColor: "var(--violet)",
             line: `of all observed stickies went to <b>${H.modpets ?? "—"}</b> modpet accounts, who wrote <b>${H.modpet_post_share ?? "—"}%</b> of posts.`,
             note: "Sticky counts are lower bounds; labeling misses are spread across all users, not concentrated on modpets.",
-            go: "sticky",
+            go: "sticky:ledger",
             goLabel: "Modpet Ledger",
           })}
           ${findingTile({
@@ -131,7 +131,7 @@ export function createOverviewView(ctx, nav) {
             bigColor: "var(--violet)",
             line: `When a modpet reposts a story someone else posted first, their copy gets the sticky ${tr.modpet?.win_rate ?? "—"}% of the time vs ${tr.other?.win_rate ?? "—"}% for other reposters.`,
             note: `Across ${fmtInt(H.races_with_sticky)} contested stories that got a sticky, it went to a later repost ${fmtInt(ro.later_won)} times and the original ${fmtInt(ro.first_won)} times.`,
-            go: "sticky",
+            go: "sticky:races",
             goLabel: "Repost Races",
           })}
           ${findingTile({
@@ -140,8 +140,8 @@ export function createOverviewView(ctx, nav) {
             bigColor: "var(--rose)",
             line: `throwaway accounts across <b>${fmtInt(cs.raids)}</b> raid campaigns posting identical scripts; <b>${fmtInt(cs.chain_accounts)}</b> accounts linked into ${fmtInt(cs.chains)} ban-evasion chains.`,
             note: `Auto-generated names (fondClam, needySmelt7): ${fmtInt(ns.generated?.accounts)} accounts, ${ns.generated?.removed_pct ?? "—"}% removed vs ${ns.chosen?.removed_pct ?? "—"}%, median life ${hoursFmt(ns.generated?.median_lifespan_h)} vs ${hoursFmt(ns.chosen?.median_lifespan_h)}.`,
-            go: "campaigns",
-            goLabel: "Campaigns & Evasion",
+            go: "campaigns:campaigns",
+            goLabel: "Coordinated Scripts",
           })}
           ${findingTile({
             kicker: "Talking back to mods",
@@ -149,8 +149,8 @@ export function createOverviewView(ctx, nav) {
             bigColor: "var(--rose)",
             line: `of replies to moderator comments get removed, vs replies to regular users.`,
             note: `Top-level comments on mod posts: ${rt.mod?.top_rate ?? "—"}% removed vs ${rt.other?.top_rate ?? "—"}% elsewhere.`,
-            go: "moderation",
-            goLabel: "Moderation",
+            go: "moderation:targets",
+            goLabel: "Reply Targets",
           })}
         </div>
       </div>
@@ -160,7 +160,7 @@ export function createOverviewView(ctx, nav) {
         <div class="card">
           <div class="card-head">
             <div class="card-title">Highest Bot Signals</div>
-            <button class="btn btn-sm" id="ovGoBotsBtn">Bots &amp; Shills →</button>
+            <button class="btn btn-sm" id="ovGoBotsBtn">Bot Signals →</button>
           </div>
           <div class="table-wrap"><table class="data">
             <thead><tr><th>Author</th><th class="num">Bot</th><th>24h</th><th class="num">Gap</th></tr></thead>
@@ -182,7 +182,7 @@ export function createOverviewView(ctx, nav) {
         <div class="card">
           <div class="card-head">
             <div class="card-title">Top Modpets</div>
-            <button class="btn btn-sm" id="ovGoModsBtn">Sticky Economy →</button>
+            <button class="btn btn-sm" id="ovGoModsBtn">Modpet Ledger →</button>
           </div>
           <div class="table-wrap"><table class="data">
             <thead><tr><th>Author</th><th class="num">Stickies</th><th class="num">Sticky Rate</th><th class="num">Lift</th></tr></thead>
@@ -204,7 +204,7 @@ export function createOverviewView(ctx, nav) {
         <div class="card">
           <div class="card-head">
             <div class="card-title">Top Amplified X (@)</div>
-            <button class="btn btn-sm" id="ovGoDomainsBtn">Domains &amp; X →</button>
+            <button class="btn btn-sm" id="ovGoDomainsBtn">X @Handles →</button>
           </div>
           <div class="table-wrap"><table class="data">
             <thead><tr><th>@Handle</th><th class="num">Posts</th><th class="num">Stickies</th><th class="num">Top Pusher</th></tr></thead>
@@ -270,11 +270,10 @@ export function createOverviewView(ctx, nav) {
 
     el.querySelector("#ovGoVitalityBtn").addEventListener("click", () => nav.go("vitality"));
     el.querySelector("#ovGoDailyBtn").addEventListener("click", () => nav.openDay(to));
-    el.querySelector("#ovGoBurnersBtn").addEventListener("click", () => nav.go("burners"));
-    el.querySelector("#ovGoBotsBtn").addEventListener("click", () => nav.go("bots"));
-    el.querySelector("#ovGoModsBtn").addEventListener("click", () => nav.go("sticky"));
-    el.querySelector("#ovGoDomainsBtn").addEventListener("click", () => nav.go("domains"));
-    el.querySelectorAll(".finding-go[data-go]").forEach((b) => b.addEventListener("click", () => nav.go(b.dataset.go)));
+    el.querySelector("#ovGoBurnersBtn").addEventListener("click", () => nav.go("burners", "all"));
+    el.querySelector("#ovGoBotsBtn").addEventListener("click", () => nav.go("bots", "bots"));
+    el.querySelector("#ovGoModsBtn").addEventListener("click", () => nav.go("sticky", "ledger"));
+    el.querySelector("#ovGoDomainsBtn").addEventListener("click", () => nav.go("domains", "x_handles"));
   }
 
   return { render };

@@ -1118,3 +1118,12 @@ table.data th.sortable.sorted {
   color: #67e8f9;
   border-bottom-style: solid;
 }
+
+.link-go {
+  color: var(--cyan);
+  cursor: pointer;
+  border-bottom: 1px dotted rgba(34, 211, 238, 0.45);
+}
+.link-go:hover {
+  border-bottom-style: solid;
+}

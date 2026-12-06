@@ -1029,6 +1029,7 @@ class ForensicAnalyzer:
     def build_author_profiles(self, cdata: dict[str, Any]) -> list[dict[str, Any]]:
         print("  [5/6] Scoring author profiles (modpet, bot, shill, troll, burner, power) & top comments...")
         clock_sig = self.compute_clock_signals()
+        site_sticky_rate = sum(1 for p in self.posts.values() if p["is_stickied"]) / max(1, len(self.posts))
         a_posts: Counter[str] = Counter()
         a_stickies: Counter[str] = Counter()
         a_removed_posts: Counter[str] = Counter()
@@ -1175,7 +1176,21 @@ class ForensicAnalyzer:
                 1 for _, ir, idel, src in tail if ir and ("filter" in src.lower() or "spam" in src.lower())
             )
 
-            if gone_days < 10:
+            # A nuke is scored.co's "removed upon the user being banned": if the newest comments are
+            # nuked the account is banned now, however recently it posted. (Temp-banned users who came
+            # back have clean newest comments and are unaffected.)
+            def _is_nuke(x: tuple) -> bool:
+                return bool(x[1]) and "nuke" in (x[3] or "").lower()
+
+            recent_nukes = sum(1 for x in tail[:5] if _is_nuke(x))
+            nuked_now = recent_nukes >= 2 and any(_is_nuke(x) for x in tail[:2])
+            if not nuked_now and nuke_n >= 3 and any(_is_nuke(x) for x in tail):
+                # Nuked, and every comment since then was also removed (e.g. auto-filtered on arrival)
+                newest_nuke = next(i for i, x in enumerate(tail) if _is_nuke(x))
+                nuked_now = all(x[1] for x in tail[:newest_nuke])
+            if nuked_now:
+                end_state = "banned"
+            elif gone_days < 10:
                 end_state = "active"
             elif (
                 tail_nuke_mod >= 3
@@ -1398,7 +1413,17 @@ class ForensicAnalyzer:
             # --- Nuanced Primary Tier + Multi-Tag Assignment ---
             # Veteran accounts (4y–6y+) require stronger evidence before flagging malfeasance!
             is_veteran = bool(joined and re.match(r"^[4-9]y$", str(joined).strip()))
-            is_modpet = (stickies_n >= 120 and costicky >= 3) or (stickies_n >= 15 and sticky_pct >= 30.0)
+            # Modpet = sticky favorite. Volume fixtures (120+ stickies), near-guaranteed stickies (30%+),
+            # or a sticky rate significantly above the site rate (binomial z >= 3.1, ~p < 0.001, and >= 1.4x).
+            # (Repost-race favoritism is added in build.py once the race analysis has run.)
+            sp = site_sticky_rate
+            sticky_z = (stickies_n - posts_n * sp) / math.sqrt(max(1e-9, posts_n * sp * (1 - sp))) if posts_n else 0.0
+            sticky_x = (stickies_n / posts_n) / sp if posts_n and sp else 0.0
+            is_modpet = (
+                (stickies_n >= 120 and costicky >= 3)
+                or (stickies_n >= 15 and sticky_pct >= 30.0)
+                or (stickies_n >= 25 and sticky_z >= 3.1 and sticky_x >= 1.4)
+            )
             is_bot = bot_score >= (56 if is_veteran else 42)
             is_shill = shill_score >= (68 if is_veteran else 55)
             is_troll = (
@@ -1449,7 +1474,7 @@ class ForensicAnalyzer:
             power_reasons: list[str] = []
             if tier == "modpet":
                 power_score += 45
-                power_reasons.append(f"modpet: {stickies_n} stickies ({sticky_pct}%)")
+                power_reasons.append(f"modpet: {stickies_n} stickies ({sticky_pct}%, {sticky_x:.1f}× site rate)")
             elif tier in ("mod", "admin"):
                 power_score += 35
                 power_reasons.append(f"flagged {tier}")
@@ -1521,6 +1546,8 @@ class ForensicAnalyzer:
                 "account_created_ms": u.get("created_ms"),
                 "site_post_karma": u.get("post_score"),
                 "site_cmt_karma": u.get("comment_score"),
+                "sticky_z": round(sticky_z, 1),
+                "sticky_x": round(sticky_x, 2),
                 "bot_score": bot_score,
                 "bot_reasons": bot_reasons,
                 "clock_cons": round(c_cons * 100),

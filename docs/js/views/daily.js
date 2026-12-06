@@ -218,7 +218,7 @@ export function createDailyView(ctx, nav) {
               <div class="kpi-tile"><div class="kpi-label">Comments</div><div class="kpi-val">${fmtInt(totCmts)}</div><div class="kpi-note">${fmtInt(Math.round(totCmts / Math.max(1, spanDays.length)))}/day</div></div>
               <div class="kpi-tile"><div class="kpi-label">Stickies</div><div class="kpi-val" style="color:var(--amber)">${fmtInt(totStickies)}</div><div class="kpi-note">${(totStickies / Math.max(1, spanDays.length)).toFixed(1)}/day</div></div>
               <div class="kpi-tile"><div class="kpi-label">Cmts Removed</div><div class="kpi-val" style="color:var(--rose)">${fmtInt(totRems)}</div><div class="kpi-note">${fmtInt(totNukes)} nuked</div></div>
-              <div class="kpi-tile" title="Accounts whose last activity fell in this span and whose final comments were nuked, mod-removed or auto-filtered"><div class="kpi-label">Accounts Ended</div><div class="kpi-val" style="color:var(--rose)">${banPending && !totBanned ? "—" : fmtInt(totBanned)}</div><div class="kpi-note">${banPending ? "too recent: bans show after 10 dark days" : "last seen here, then banned/muzzled"}</div></div>
+              <div class="kpi-tile" title="Accounts whose last activity fell in this span and whose final comments were nuked, mod-removed or auto-filtered"><div class="kpi-label">Accounts Ended</div><div class="kpi-val" style="color:var(--rose)">${fmtInt(totBanned)}</div><div class="kpi-note">${banPending ? "nuke bans only so far; filter muzzles show after 10 quiet days" : "last seen here, then banned/muzzled"}</div></div>
             </div>
           </div>
         </div>

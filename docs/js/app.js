@@ -442,7 +442,10 @@ async function boot() {
     }
 
     const nav = {
-      go(viewName) {
+      // go("sticky") or go("sticky", "ledger") / go("sticky:ledger") to land on a specific subtab
+      go(viewName, subKey) {
+        if (!subKey && viewName.includes(":")) [viewName, subKey] = viewName.split(":");
+        if (subKey && views[viewName]?.setSubtab) views[viewName].setSubtab(subKey);
         switchView(viewName);
       },
       openDay(day) {
@@ -498,6 +501,12 @@ async function boot() {
       if (aEl) {
         e.stopPropagation();
         openAuthorDrawer(aEl.dataset.author);
+        return;
+      }
+      const goEl = e.target.closest("[data-go]");
+      if (goEl) {
+        e.stopPropagation();
+        nav.go(goEl.dataset.go);
         return;
       }
       const xEl = e.target.closest(".xh-link[data-handle]");
