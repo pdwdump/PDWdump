@@ -1348,8 +1348,10 @@ class ForensicAnalyzer:
                         f"scripted batch posting: {b15} {what} ({pct}% of posts) fired {b_med:.1f}s apart (±{b_iqr / 2:.1f}s)"
                     )
                 else:
-                    bot_score += 38
-                    bot_reasons.append(f"batch posting: {b15} {what} <15s apart ({pct}% of posts)")
+                    # Scripted or not, firing off dozens of bursts of distinct posts seconds apart is
+                    # machine-like output on its own.
+                    bot_score += 58
+                    bot_reasons.append(f"mechanical batch posting: {b15} {what} <15s apart ({pct}% of posts)")
 
             # 5. Extreme daily velocity combined with mechanical clock or copy-paste
             if cmts_per_day >= 65 and active_days >= 5 and (max_sleep_gap <= 3 or dup_pct >= 20):

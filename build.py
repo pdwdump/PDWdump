@@ -221,6 +221,48 @@ def _build_x_rundowns(posts: dict, tier_of: dict[str, str], min_posts: int = 3) 
     return out
 
 
+_X_DOMAINS = {"twitter.com", "x.com", "mobile.twitter.com", "www.twitter.com", "www.x.com", "fxtwitter.com", "vxtwitter.com", "nitter.net"}
+
+
+def _post_mix(posts: dict, tier_of: dict) -> dict:
+    """Where posts come from and who writes them: share of tweets/images/text, poster concentration."""
+    n = max(1, len(posts))
+    kinds = {"x": 0, "image": 0, "text": 0, "video": 0, "web": 0}
+    st_kinds = dict.fromkeys(kinds, 0)
+    by_author: dict[str, int] = {}
+    for p in posts.values():
+        d = (p.get("domain") or "").lower()
+        if d in _X_DOMAINS:
+            k = "x"
+        elif d.startswith("media.") and (d.endswith("scored.co") or d.endswith("patriots.win")):
+            k = "image"
+        elif not d or d == "self":
+            k = "text"
+        elif any(v in d for v in ("youtube.", "youtu.be", "rumble.", "bitchute.")):
+            k = "video"
+        else:
+            k = "web"
+        kinds[k] += 1
+        if p.get("is_stickied"):
+            st_kinds[k] += 1
+        a = p.get("author") or ""
+        if a and a != "[unknown]":
+            by_author[a] = by_author.get(a, 0) + 1
+    n_st = max(1, sum(st_kinds.values()))
+    ranked = sorted(by_author.items(), key=lambda kv: -kv[1])
+    tot_a = max(1, sum(by_author.values()))
+    top50 = ranked[:50]
+    flagged = sum(1 for a, _ in top50 if tier_of.get(a) in ("modpet", "bot", "shill", "troll", "burner"))
+    return {
+        "pct": {k: round(100 * v / n, 1) for k, v in kinds.items()},
+        "sticky_pct": {k: round(100 * v / n_st, 1) for k, v in st_kinds.items()},
+        "posters": len(by_author),
+        "top10_share": round(100 * sum(c for _, c in ranked[:10]) / tot_a, 1),
+        "top50_share": round(100 * sum(c for _, c in top50) / tot_a, 1),
+        "top50_flagged": flagged,
+    }
+
+
 def _write_json(path: Path, obj: object) -> int:
     path.parent.mkdir(parents=True, exist_ok=True)
     text = json.dumps(obj, separators=(",", ":"), ensure_ascii=False)
@@ -331,7 +373,9 @@ def main() -> None:
     insights["moderation"]["removal_sources"] = exports["ops"].get("removal_sources")
     exports["domains"]["trends"] = insights.pop("source_trends")
     st, cp = insights["sticky"], insights["campaigns"]
+    post_mix = _post_mix(analyzer.posts, analyzer.priv_map)
     exports["core"]["headlines"] = {
+        "post_mix": post_mix,
         "sticky_multiplier": st["value"]["multiplier"],
         "sticky_med12": st["value"]["med12_stickied"],
         "never_med12": st["value"]["med12_never"],

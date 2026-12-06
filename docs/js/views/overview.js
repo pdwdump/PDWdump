@@ -41,9 +41,7 @@ export function createOverviewView(ctx, nav) {
     const H = ctx.manifest.headlines || {};
     const ro = H.race_outcome || {};
     const tr = H.race_tier_rates || {};
-    const cs = H.campaigns || {};
-    const ns = H.name_stats || {};
-    const rt = Object.fromEntries((H.reply_targets || []).map((r) => [r.group, r]));
+    const pm = H.post_mix || {};
     // Avg post score: first full month vs latest full month (computed, not hardcoded)
     const months = ctx.manifest.months || [];
     const monthAvg = (ym) => {
@@ -52,7 +50,6 @@ export function createOverviewView(ctx, nav) {
       return p ? (md.reduce((s, d) => s + d.avg_post_score * d.posts, 0) / p).toFixed(1) : "—";
     };
     const scoreTrend = months.length >= 3 ? `${months[1].slice(5)}/${months[1].slice(2, 4)} ${monthAvg(months[1])} → ${months[months.length - 2].slice(5)}/${months[months.length - 2].slice(2, 4)} ${monthAvg(months[months.length - 2])}` : "";
-    const hoursFmt = (h) => (h == null ? "—" : h < 48 ? `${h}h` : `${Math.round(h / 24)}d`);
 
     const burners = (hl.top_burners || []).filter((a) => a.last_day >= from && a.first_day <= to);
     const topBots = hl.top_bots || [];
@@ -121,22 +118,22 @@ export function createOverviewView(ctx, nav) {
             goLabel: "Repost Races",
           })}
           ${findingTile({
-            kicker: "Raid campaigns",
-            big: fmtInt(cs.raid_accounts),
-            bigColor: "var(--rose)",
-            line: `throwaway accounts across <b>${fmtInt(cs.raids)}</b> raid campaigns posting identical scripts; <b>${fmtInt(cs.chain_accounts)}</b> accounts linked into ${fmtInt(cs.chains)} ban-evasion chains.`,
-            note: `Auto-generated names (fondClam, needySmelt7): ${fmtInt(ns.generated?.accounts)} accounts, ${ns.generated?.removed_pct ?? "—"}% removed vs ${ns.chosen?.removed_pct ?? "—"}%, median life ${hoursFmt(ns.generated?.median_lifespan_h)} vs ${hoursFmt(ns.chosen?.median_lifespan_h)}.`,
-            go: "campaigns:campaigns",
-            goLabel: "Coordinated Scripts",
+            kicker: "Where posts come from",
+            big: `${pm.pct?.x ?? "—"}%`,
+            bigColor: "var(--cyan)",
+            line: `of all posts are just a link to a tweet. Another <b>${pm.pct?.image ?? "—"}%</b> are image uploads; only <b>${pm.pct?.text ?? "—"}%</b> are text posts.`,
+            note: `Stickies skew harder: ${pm.sticky_pct?.x ?? "—"}% are tweets and ${pm.sticky_pct?.image ?? "—"}% images, while text posts almost never get one (${pm.sticky_pct?.text ?? "—"}% of stickies).`,
+            go: "domains:x_handles",
+            goLabel: "X @Handles",
           })}
           ${findingTile({
-            kicker: "Talking back to mods",
-            big: `${rt.mod?.rate ?? "—"}% <span class="finding-vs">vs ${rt.other?.rate ?? "—"}%</span>`,
-            bigColor: "var(--rose)",
-            line: `of replies to moderator comments get removed, vs replies to regular users.`,
-            note: `Top-level comments on mod posts: ${rt.mod?.top_rate ?? "—"}% removed vs ${rt.other?.top_rate ?? "—"}% elsewhere.`,
-            go: "moderation:targets",
-            goLabel: "Reply Targets",
+            kicker: "Who posts",
+            big: `${pm.top50_share ?? "—"}%`,
+            bigColor: "var(--amber)",
+            line: `of all posts come from just <b>50</b> accounts, out of ${fmtInt(pm.posters)} who ever posted. The top 10 alone write <b>${pm.top50_share != null ? pm.top10_share : "—"}%</b>.`,
+            note: `${pm.top50_flagged ?? "—"} of those 50 are flagged modpet, bot, shill, troll or burner.`,
+            go: "authors:all",
+            goLabel: "User Directory",
           })}
         </div>
       </div>
