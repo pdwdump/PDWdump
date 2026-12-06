@@ -15,7 +15,7 @@ The archive is scraped hourly and sticky flags are only partially observed, so e
 - **Sticky Economy:** What a sticky is worth (stickied vs. never-stickied score curves for posts that started small), when mods pick posts, repost races (whose copy of a contested story gets stickied), the modpet ledger, and weekly sticky concentration.
 - **Moderation:** Removal mix over time (filter / mod / nuke / self-delete), removal rates by who is being replied to, nuke events, most-removed threads, and removal by account age.
 - **Campaigns & Evasion:** Identical comment scripts posted by many accounts (raids vs. shared memes), ban-evasion chains linked by shared scripts and vocabulary, and auto-generated usernames.
-- **User Directory / Bots & Shills / Burners & Walkaways:** Taxonomy badges (power, mod, modpet, bot, shill, troll, burner, campaign, chain), 24/7 cadence, copy-paste repeaters, /new snipers, single-source shills, and account lifecycles.
+- **User Directory / Bots & Shills / Burners & Walkaways:** Taxonomy badges (power, mod, modpet, bot, shill, troll, burner, campaign, chain), single-source shills, clockwork schedules (day-to-day clock consistency, repeated per-hour counts, burstiness), seconds-apart batch posting, copy-paste repeaters, /new snipers, and account lifecycles.
 - **Community Health:** Newcomer retention cohorts, voice concentration, most-replied-to users, and two-way conversation pairs.
 - **Threads & Scores:** Score-by-age curves per content type, thread lifespans, the early-comment advantage, and thread depth.
 - **Domains & X Handles:** Link sources ranked by volume and submitter concentration, plus rising and fading sources month over month.
@@ -50,11 +50,12 @@ docs/
     campaigns.json        # Scripts, campaigns, evasion chains, generated names
     community.json        # Retention, concentration, reply pairs
     dynamics.json         # Score curves, thread timing, early advantage
+    x/00..3f.json         # @X handle rundowns (posts linking each handle) for the handle drawer
     narratives.json       # Daily narrative pulse series
     domains.json          # Domains & X handle tables
     posts_hub.json        # Indexed notable posts
     authors/
-      table.bin           # Binary Struct-of-Arrays user table (PDW2) + 4-bit sparklines
+      table.bin           # Binary Struct-of-Arrays user table (PDW3) + 4-bit sparklines
       reasons.json        # Flagged-user forensic reason strings
       by_hash/00..3f.json # 64 hash buckets for full single-user profiles
     author_top/           # 64 hash buckets for per-user top/removed comments & posts
@@ -78,6 +79,9 @@ python3 build.py --db /path/to/patriots.db
 
 # Rebuild JSON and binary shards only, keeping existing monthly .sqlite files
 python3 build.py --db /path/to/patriots.db --skip-shards
+
+# Routine update: JSON + only the current month's SQLite shard (keeps git history small)
+python3 build.py --db /path/to/patriots.db --shards latest
 
 # Serve locally
 python3 -m http.server -d docs 8090

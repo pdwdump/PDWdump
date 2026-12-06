@@ -22,8 +22,7 @@ export function createBurnersView(ctx, nav) {
   };
   let container = null;
 
-  // Keep sub-tabs strictly underneath the infographics rather than in the sidebar
-  function getSubtabs() { return []; }
+  function getSubtabs() { return OUTCOME_FILTERS.map(({ key, label }) => ({ key, label })); }
   function getActiveSubtab() { return state.outcome; }
   function setSubtab(key) { state.outcome = key; if (container) render(container); }
 
@@ -250,6 +249,7 @@ export function createBurnersView(ctx, nav) {
         state.outcome = b.dataset.out;
         el.querySelectorAll("#brnFilterBar .seg-btn").forEach((x) => x.classList.toggle("active", x === b));
         draw();
+        nav?.syncSubtabs?.();
       });
     });
     el.querySelector("#brnSearch").addEventListener("input", (e) => {

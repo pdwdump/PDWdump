@@ -1,6 +1,16 @@
 // Bots, Copy-Paste Spammers, /new Snipers & Shills — with status filters, activity sparklines & sortable columns
 
-import { clockStripHtml, endStateBadge, esc, fmtInt, mountInfiniteList, privPill, tzPill, weekStripHtml } from "../api.js";
+import { clockStripHtml, endStateBadge, esc, fmtInt, mountInfiniteList, privPill, tzPill, weekStripHtml, xHandleHtml } from "../api.js";
+
+function consCell(a) {
+  if (!a.clock_cons) return "—";
+  return a.clock_cons >= 70 ? `<b style="color:var(--cyan)">${a.clock_cons}%</b>` : `${a.clock_cons}%`;
+}
+function burstCell(a) {
+  if (!a.clock_cons) return "—";
+  const v = a.burst.toFixed(2);
+  return a.burst <= 0.05 ? `<b style="color:var(--cyan)">${a.burst > 0 ? "+" : ""}${v}</b>` : `${a.burst > 0 ? "+" : ""}${v}`;
+}
 
 // Clean badge renderer for Bots & Shills: omits implied 'bot' pill and caps at 2 additional badges max
 function botsAuthorHtml(a) {
@@ -13,26 +23,40 @@ function botsAuthorHtml(a) {
   return `<span class="author-link" data-author="${esc(a.author)}">${esc(a.author)}</span>${pillHtml}`;
 }
 
+const TABS = [
+  { key: "shills", label: "Domain, @X & Topic Shills", sort: "shill_score" },
+  { key: "bots", label: "Bot Signals", sort: "bot_score" },
+  { key: "clockwork", label: "Clockwork & Batch Posters", sort: "clock_rank" },
+  { key: "repeaters", label: "Copy-Paste Spammers", sort: "dup_pct" },
+  { key: "snipers", label: "/new Snipers (<60s)", sort: "fast_cmts" },
+];
+
+// Ranking for the clockwork tab: scheduler fingerprint + batch submission
+function clockRank(a) {
+  return (a.sched_match >= 50 ? a.sched_match : 0) + Math.max(0, a.clock_cons - 55) * 2 + Math.max(0, -a.burst) * 60 + Math.min(60, a.batch_1s) + Math.min(40, a.batch_posts / 5);
+}
+// Hard signals (scheduler / batch submission) plus the most consistent clocks for inspection
+const isClockwork = (a) =>
+  (a.sched_match >= 50 && a.clock_cons >= 70) ||
+  (a.clock_cons >= 65 && a.active_days >= 21) ||
+  a.batch_1s >= 20 ||
+  (a.batch_posts >= 50 && a.batch_posts >= 0.08 * a.posts);
+
 export function createBotsView(ctx, nav) {
   const state = {
-    mode: "bots", // bots | repeaters | snipers | shills
+    mode: "shills", // shills | bots | clockwork | repeaters | snipers
     status: "all", // all | active | banned | inactive
-    sortKey: "bot_score",
+    sortKey: "shill_score",
     sortDir: -1,
   };
   let container = null;
   function getSubtabs() {
-    return [
-      { key: "bots", label: "Bot Signals" },
-      { key: "repeaters", label: "Copy-Paste Spammers" },
-      { key: "snipers", label: "/new Snipers (<60s)" },
-      { key: "shills", label: "Domain, @X & Topic Shills" },
-    ];
+    return TABS.map(({ key, label }) => ({ key, label }));
   }
   function getActiveSubtab() { return state.mode; }
   function setSubtab(key) {
     state.mode = key;
-    state.sortKey = key === "bots" ? "bot_score" : key === "repeaters" ? "dup_pct" : key === "snipers" ? "fast_cmts" : "shill_score";
+    state.sortKey = (TABS.find((t) => t.key === key) || TABS[0]).sort;
     state.sortDir = -1;
     if (container) render(container);
   }
@@ -45,6 +69,7 @@ export function createBotsView(ctx, nav) {
 
     const rawSets = {
       bots: pool.filter((a) => a.bot_score >= 35 && inRange(a)),
+      clockwork: pool.filter((a) => isClockwork(a) && inRange(a)).map((a) => Object.assign(a, { clock_rank: clockRank(a) })),
       repeaters: pool.filter((a) => a.dup_pct >= 14 && inRange(a)),
       snipers: pool.filter((a) => a.fast_cmts >= 15 && a.fast_rate >= 2.5 && inRange(a)),
       shills: pool.filter((a) => a.shill_score >= 25 && inRange(a)),
@@ -59,19 +84,16 @@ export function createBotsView(ctx, nav) {
       </div>
 
       <div class="grid-4" style="margin-bottom:14px">
-        <div class="kpi-tile"><div class="kpi-label">High-Conviction Bots</div><div class="kpi-val" style="color:var(--cyan)">${rawSets.bots.length}</div><div class="kpi-note">flat 24/7 clock, boilerplate, or sniping</div></div>
-        <div class="kpi-tile"><div class="kpi-label">Copy-Paste Repeaters</div><div class="kpi-val">${rawSets.repeaters.length}</div><div class="kpi-note">≥14% duplicate comment bodies</div></div>
-        <div class="kpi-tile"><div class="kpi-label">/new Snipers</div><div class="kpi-val" style="color:var(--amber)">${rawSets.snipers.length}</div><div class="kpi-note">15+ comments within 60s of a post going live</div></div>
         <div class="kpi-tile"><div class="kpi-label">Domain, @X &amp; Topic Shills</div><div class="kpi-val" style="color:var(--orange)">${rawSets.shills.length}</div><div class="kpi-note">pushing 1 domain, @X handle, or topic</div></div>
+        <div class="kpi-tile"><div class="kpi-label">Bot Signals</div><div class="kpi-val" style="color:var(--cyan)">${rawSets.bots.length}</div><div class="kpi-note">schedule, batch posting, boilerplate, or sniping</div></div>
+        <div class="kpi-tile"><div class="kpi-label">Clockwork &amp; Batch</div><div class="kpi-val" style="color:var(--cyan)">${rawSets.clockwork.length}</div><div class="kpi-note">most consistent clocks, schedulers &amp; seconds-apart posting</div></div>
+        <div class="kpi-tile"><div class="kpi-label">Repeaters / Snipers</div><div class="kpi-val">${rawSets.repeaters.length} / <span style="color:var(--amber)">${rawSets.snipers.length}</span></div><div class="kpi-note">≥14% duplicate text / 15+ sub-60s comments</div></div>
       </div>
 
       <div class="card">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px">
           <div class="seg-bar" id="botModeBar">
-            <button class="seg-btn ${state.mode === "bots" ? "active" : ""}" data-m="bots">Bot Signals (${rawSets.bots.length})</button>
-            <button class="seg-btn ${state.mode === "repeaters" ? "active" : ""}" data-m="repeaters">Copy-Paste Spammers (${rawSets.repeaters.length})</button>
-            <button class="seg-btn ${state.mode === "snipers" ? "active" : ""}" data-m="snipers">/new Snipers (${rawSets.snipers.length})</button>
-            <button class="seg-btn ${state.mode === "shills" ? "active" : ""}" data-m="shills">Domain, @X &amp; Topic Shills (${rawSets.shills.length})</button>
+            ${TABS.map((t) => `<button class="seg-btn ${state.mode === t.key ? "active" : ""}" data-m="${t.key}">${esc(t.label)} (${rawSets[t.key].length})</button>`).join("")}
           </div>
           <div class="seg-bar" id="botStatusBar"></div>
         </div>
@@ -123,7 +145,7 @@ export function createBotsView(ctx, nav) {
 
       if (state.mode === "bots") {
         b.innerHTML = `<div class="table-wrap"><table class="data">
-          <thead><tr><th>User</th>${th("bot_score", "Bot Score")}<th>Status</th><th>Activity</th><th>24h Clock</th><th>Est. TZ</th>${th("entropy", "Entropy")}${th("sleep_gap", "Gap")}${th("posts", "Posts")}${th("comments", "Cmts")}${th("dup_pct", "Rep %")}<th>Mechanical Signature</th></tr></thead>
+          <thead><tr><th>User</th>${th("bot_score", "Bot Score")}<th>Status</th><th>Activity</th><th>24h Clock</th><th>Est. TZ</th>${th("clock_cons", "Clock Consist.")}${th("burst", "Bursty")}${th("posts", "Posts")}${th("comments", "Cmts")}${th("dup_pct", "Rep %")}<th>Mechanical Signature</th></tr></thead>
           <tbody id="botTbody"></tbody>
         </table></div><div id="botSentinel" class="scroll-sentinel">Loading more…</div>`;
         mountInfiniteList({
@@ -139,11 +161,47 @@ export function createBotsView(ctx, nav) {
             <td>${weekStripHtml(a.weekly, ctx.manifest.weeks)}</td>
             <td>${clockStripHtml(a.hours_24)}</td>
             <td>${tzPill(a.tz)}</td>
-            <td class="num">${a.entropy}</td>
-            <td class="num">${a.sleep_gap}h</td>
+            <td class="num">${consCell(a)}</td>
+            <td class="num">${burstCell(a)}</td>
             <td class="num">${fmtInt(a.posts)}</td>
             <td class="num">${fmtInt(a.comments)}</td>
             <td class="num">${a.dup_pct ? a.dup_pct + "%" : "—"}</td>
+            <td class="muted" style="font-size:11.5px">${esc(reasons[a.author]?.[0] || "")}</td>
+          </tr>`,
+        });
+      } else if (state.mode === "clockwork") {
+        b.innerHTML = `
+          <div style="background:var(--surface-2);border:1px solid var(--border);border-radius:8px;padding:9px 12px;margin-bottom:10px;font-size:12px;line-height:1.5;color:var(--ink-soft)">
+            <b style="color:var(--ink)">Reading the clock.</b> All from exact timestamps.
+            <b>Clock consistency</b>: how closely each day's 24h activity matches the account's other days (100% = identical hours every day).
+            <b>Schedule match</b>: how often the <i>count</i> per hour repeats exactly, which is what a scheduler does.
+            <b>Burstiness</b>: people act in bursts (score well above 0); scripts tick evenly (0 or below).
+            <b>Batch posts</b>: different links submitted &lt;15s after the previous one; &lt;1s is faster than a person can submit.
+            This list also includes the ~3% most consistent clocks (≥65%) for inspection: a consistent clock alone is often just a disciplined human, so look for several signals together (the Bot column only counts strong combinations).
+          </div>
+          <div class="table-wrap"><table class="data">
+          <thead><tr><th>User</th>${th("clock_rank", "Rank")}<th>Status</th><th>24h Clock</th>${th("clock_cons", "Clock Consist.")}${th("sched_match", "Schedule Match")}${th("burst", "Bursty")}${th("batch_posts", "Batch <15s")}${th("batch_1s", "<1s")}${th("posts", "Posts")}${th("comments", "Cmts")}${th("bot_score", "Bot")}<th>Signature</th></tr></thead>
+          <tbody id="botTbody"></tbody>
+        </table></div><div id="botSentinel" class="scroll-sentinel">Loading more…</div>`;
+        mountInfiniteList({
+          targetEl: b.querySelector("#botTbody"),
+          sentinelEl: b.querySelector("#botSentinel"),
+          statusEl,
+          items: list,
+          pageSize: 40,
+          renderItem: (a) => `<tr>
+            <td>${botsAuthorHtml(a)}</td>
+            <td class="num"><span class="sig-pill sig-bot">${Math.round(a.clock_rank)}</span></td>
+            <td>${endStateBadge(a.end_state, a.gone_days)}</td>
+            <td>${clockStripHtml(a.hours_24)}</td>
+            <td class="num">${consCell(a)}</td>
+            <td class="num">${a.sched_match >= 50 ? `<b style="color:var(--cyan)">${a.sched_match}%</b>` : a.sched_match ? a.sched_match + "%" : "—"}</td>
+            <td class="num">${burstCell(a)}</td>
+            <td class="num">${a.batch_posts ? fmtInt(a.batch_posts) : "—"}</td>
+            <td class="num">${a.batch_1s ? `<b style="color:var(--rose)">${fmtInt(a.batch_1s)}</b>` : "—"}</td>
+            <td class="num">${fmtInt(a.posts)}</td>
+            <td class="num">${fmtInt(a.comments)}</td>
+            <td class="num">${a.bot_score}</td>
             <td class="muted" style="font-size:11.5px">${esc(reasons[a.author]?.[0] || "")}</td>
           </tr>`,
         });
@@ -212,7 +270,7 @@ export function createBotsView(ctx, nav) {
             <td>${botsAuthorHtml(a)}</td>
             <td class="num"><span class="sig-pill sig-shill">${a.shill_score}</span></td>
             <td>${endStateBadge(a.end_state, a.gone_days)}</td>
-            <td class="mono">${esc(a.shill_target)}</td>
+            <td class="mono">${a.shill_target?.startsWith("@") ? xHandleHtml(a.shill_target) : esc(a.shill_target)}</td>
             <td>${weekStripHtml(a.weekly, ctx.manifest.weeks)}</td>
             <td>${clockStripHtml(a.hours_24)}</td>
             <td>${tzPill(a.tz)}</td>

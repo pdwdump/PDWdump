@@ -100,8 +100,8 @@ const END_STATES = ["active", "banned", "muzzled", "silent"];
 export function decodeAuthorTableBin(buf) {
   const bytes = new Uint8Array(buf);
   const dv = new DataView(buf);
-  if (bytes[0] !== 80 || bytes[1] !== 68 || bytes[2] !== 87 || bytes[3] !== 50) {
-    throw new Error("Invalid table.bin magic (expected PDW2)");
+  if (bytes[0] !== 80 || bytes[1] !== 68 || bytes[2] !== 87 || bytes[3] !== 51) {
+    throw new Error("Invalid table.bin magic (expected PDW3)");
   }
   const n = dv.getUint32(4, true);
   const w = dv.getUint16(8, true);
@@ -172,6 +172,11 @@ export function decodeAuthorTableBin(buf) {
   const joinedIdx = readU16();
   const tzIdx = readU8();
   const shillTargetIdx = readU16();
+  const clockCons = readU8();
+  const schedMatch = readU8();
+  const burstX100 = readU8();
+  const batchPosts = readU16();
+  const batch1s = readU16();
 
   const hoursOff = off;
   off += n * 12;
@@ -237,6 +242,11 @@ export function decodeAuthorTableBin(buf) {
       rem_score: remScore[i],
       shill_score: shillScore[i],
       passed_over: passedOver[i],
+      clock_cons: clockCons[i],
+      sched_match: schedMatch[i],
+      burst: (burstX100[i] - 100) / 100,
+      batch_posts: batchPosts[i],
+      batch_1s: batch1s[i],
       burner_score: burnerScore[i],
       burner_rank: burnerRankX10[i] / 10,
       joined: joineds[joinedIdx[i]] || null,
@@ -272,6 +282,19 @@ export async function loadAuthorByName(name) {
   const bk = authorHashBucket(name);
   const bucket = await fetchJSON(`data/authors/by_hash/${bk}.json`);
   return bucket[name] || null;
+}
+
+// @X handle rundown (posts on the site linking to that account), hashed like author buckets
+export async function loadXRundown(handle) {
+  const h = String(handle || "").replace(/^@/, "").toLowerCase();
+  const bucket = await fetchJSON(`data/x/${authorHashBucket(h)}.json`);
+  return bucket[h] || null;
+}
+
+/** Clickable @handle that opens the in-app rundown (never links out to x.com). */
+export function xHandleHtml(handle, suffix = "") {
+  const h = String(handle || "").replace(/^@/, "");
+  return `<span class="xh-link" data-handle="${esc(h)}" title="Rundown of posts linking @${esc(h)}">@${esc(h)}${suffix}</span>`;
 }
 
 export function loadNarratives() {
@@ -508,7 +531,7 @@ export function privPill(tier) {
     admin: "Flagged admin",
     pro: "Pro tier account",
     modpet: "Sticky favorite: 120+ stickies with multiple held at once, or 15+ stickies on 30%+ of posts",
-    bot: "Mechanical signature: flat 24/7 clock, copy-paste boilerplate, or sub-60s /new commenting",
+    bot: "Mechanical signature: same hours every day without human bursts, links posted seconds apart, copy-paste boilerplate, or sub-60s /new commenting",
     shill: "Single-domain, single-@X-handle, or obsessive single-topic promoter",
     troll: "Heavy mod-removal / nuke target, banned provocateur, or catchphrase spammer",
     burner: "Short-lived high-intensity account burst",

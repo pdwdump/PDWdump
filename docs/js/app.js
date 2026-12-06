@@ -25,7 +25,7 @@ import {
   resetSessionBytes,
 } from "./api.js";
 import { destroyAllCharts } from "./charts.js";
-import { initDrawer, openAuthorDrawer, openPostDrawer } from "./drawer.js";
+import { initDrawer, openAuthorDrawer, openHandleDrawer, openPostDrawer } from "./drawer.js";
 import { createOverviewView } from "./views/overview.js";
 import { createVitalityView } from "./views/vitality.js";
 import { createDailyView } from "./views/daily.js";
@@ -498,6 +498,12 @@ async function boot() {
       if (aEl) {
         e.stopPropagation();
         openAuthorDrawer(aEl.dataset.author);
+        return;
+      }
+      const xEl = e.target.closest(".xh-link[data-handle]");
+      if (xEl) {
+        e.stopPropagation();
+        openHandleDrawer(xEl.dataset.handle);
         return;
       }
       const pEl = e.target.closest("[data-post-id]");

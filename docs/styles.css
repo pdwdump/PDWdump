@@ -1107,3 +1107,14 @@ table.data th.sortable.sorted {
 .ret-cell { font-family: var(--mono); font-size: 11px; text-align: center; padding: 4px 2px; border-radius: 3px; }
 .campaign-card { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; background: var(--surface); }
 .campaign-card .cc-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 6px; }
+
+.xh-link {
+  color: var(--cyan);
+  cursor: pointer;
+  text-decoration: none;
+  border-bottom: 1px dotted rgba(34, 211, 238, 0.45);
+}
+.xh-link:hover {
+  color: #67e8f9;
+  border-bottom-style: solid;
+}

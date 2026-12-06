@@ -12,6 +12,8 @@ import {
   fmtMb,
   fmtTs,
   loadAuthorTop,
+  loadXRundown,
+  xHandleHtml,
   openMonthDbRange,
   postExternalUrl,
   privPill,
@@ -261,7 +263,7 @@ function renderAuthorTopSection(cardEl, topData) {
               ${topPosts
                 .map(
                   (p) => `<tr class="clickable" data-post-id="${p.id}" data-post-uuid="${esc(p.uuid || "")}" data-post-month="${p.month}">
-                    <td><span class="post-link">${esc(p.title)}</span> ${p.is_stickied ? '<span class="sig-pill sig-power">sticky</span>' : ""}<div class="mono muted" style="font-size:10.5px">${esc(p.domain || "self")}${p.x_handle ? ` · @${esc(p.x_handle)}` : ""}</div></td>
+                    <td><span class="post-link">${esc(p.title)}</span> ${p.is_stickied ? '<span class="sig-pill sig-power">sticky</span>' : ""}<div class="mono muted" style="font-size:10.5px">${esc(p.domain || "self")}${p.x_handle ? ` · ${xHandleHtml(p.x_handle)}` : ""}</div></td>
                     <td class="num muted">${p.day}</td>
                     <td class="num">${fmtInt(p.score)}</td>
                     <td class="num">${fmtInt(p.comments)}</td>
@@ -294,7 +296,7 @@ function renderAuthorTopSection(cardEl, topData) {
         </div>
         <div>
           <div class="kpi-label" style="margin-bottom:6px">Top Linked X (@handles)</div>
-          ${xhs.length ? xhs.map((x) => `<div class="meter-row"><div class="meter-label"><a href="https://x.com/${encodeURIComponent(x.h)}" target="_blank" rel="noopener">@${esc(x.h)} ↗</a></div><div class="meter-val">${fmtInt(x.n)} posts</div></div>`).join("") : '<div class="muted">None</div>'}
+          ${xhs.length ? xhs.map((x) => `<div class="meter-row"><div class="meter-label">${xHandleHtml(x.h)}</div><div class="meter-val">${fmtInt(x.n)} posts</div></div>`).join("") : '<div class="muted">None</div>'}
         </div>
       </div>`;
     }
@@ -421,6 +423,70 @@ function wireSqliteAuthorLoader(authorName) {
   });
 }
 
+export async function openHandleDrawer(handle) {
+  const mySeq = ++drawerSeq;
+  const h = String(handle || "").replace(/^@/, "");
+  openShell(`<span>@${esc(h)}</span><span class="muted mono" style="font-size:11.5px">X account · rundown of posts linking it</span>`);
+  bodyEl().innerHTML = `<div class="boot-loader"><div class="spinner"></div><div class="mono muted">Loading @${esc(h)}…</div></div>`;
+  let rd = null;
+  try {
+    rd = await loadXRundown(h);
+  } catch (err) {
+    if (mySeq !== drawerSeq) return;
+    bodyEl().innerHTML = `<div class="callout caveat">Couldn't load this handle: ${esc(err.message)}</div>`;
+    return;
+  }
+  if (mySeq !== drawerSeq) return;
+  if (!rd) {
+    bodyEl().innerHTML = `<div class="callout">Fewer than 3 posts on the site link to <b>@${esc(h)}</b>, so there is no rundown for it.</div>`;
+    return;
+  }
+  const months = Object.keys(rd.months).sort();
+  const maxM = Math.max(...months.map((m) => rd.months[m]), 1);
+  const postRow = (p) => `<tr>
+      <td class="mono muted" style="font-size:11px;white-space:nowrap">${esc(p.day.slice(5))}</td>
+      <td><span class="post-link" data-post-id="${p.id}" data-post-uuid="${esc(p.uuid)}" data-post-month="${p.month}">${esc(p.title || "#" + p.id)}</span>${p.sticky ? ' <span class="sig-pill sig-power">sticky</span>' : ""}${p.removed ? ' <span class="sig-pill sig-mod">removed</span>' : ""}</td>
+      <td><span class="author-link" data-author="${esc(p.author)}">${esc(p.author)}</span> ${privPill(p.tier)}</td>
+      <td class="num">${fmtInt(p.score)}</td>
+      <td class="num">${fmtInt(p.cmts)}</td>
+    </tr>`;
+  const top = rd.authors[0];
+  bodyEl().innerHTML = `
+    <div class="grid-4" style="margin-bottom:12px">
+      <div class="kpi-tile"><div class="kpi-label">Posts linking it</div><div class="kpi-val">${fmtInt(rd.posts)}</div><div class="kpi-note">${esc(rd.first_day)} → ${esc(rd.last_day)}</div></div>
+      <div class="kpi-tile"><div class="kpi-label">Observed stickies</div><div class="kpi-val" style="color:var(--amber)">${fmtInt(rd.stickies)}</div><div class="kpi-note">${rd.sticky_pct}% · ${rd.sticky_x_site}× site rate</div></div>
+      <div class="kpi-tile"><div class="kpi-label">Score</div><div class="kpi-val">${fmtInt(rd.med_score)}</div><div class="kpi-note">median · avg ${rd.avg_score}</div></div>
+      <div class="kpi-tile"><div class="kpi-label">Posters</div><div class="kpi-val">${fmtInt(rd.unique_authors)}</div><div class="kpi-note">top: ${esc(top.author)} (${Math.round((100 * top.posts) / rd.posts)}%)</div></div>
+    </div>
+    <div class="card" style="margin-bottom:12px">
+      <div class="card-head"><div class="card-title">Posts per month</div></div>
+      ${months
+        .map(
+          (m) => `<div class="meter-row"><div class="meter-label mono">${esc(m)}</div><div style="flex:1;margin:0 10px;background:var(--surface-2);border-radius:3px;height:8px"><div style="width:${((100 * rd.months[m]) / maxM).toFixed(1)}%;height:8px;border-radius:3px;background:var(--cyan)"></div></div><div class="meter-val">${fmtInt(rd.months[m])}</div></div>`
+        )
+        .join("")}
+    </div>
+    <div class="card" style="margin-bottom:12px">
+      <div class="card-head"><div class="card-title">Who posts it</div><div class="card-sub">Top ${rd.authors.length} of ${fmtInt(rd.unique_authors)} posters</div></div>
+      <div class="table-wrap"><table class="data"><thead><tr><th>User</th><th class="num">Posts</th><th class="num">Share</th><th class="num">Stickied</th></tr></thead><tbody>
+      ${rd.authors
+        .map(
+          (a) => `<tr><td><span class="author-link" data-author="${esc(a.author)}">${esc(a.author)}</span> ${privPill(a.tier)}</td><td class="num">${fmtInt(a.posts)}</td><td class="num">${((100 * a.posts) / rd.posts).toFixed(1)}%</td><td class="num">${a.stickies ? fmtInt(a.stickies) : "—"}</td></tr>`
+        )
+        .join("")}
+      </tbody></table></div>
+    </div>
+    <div class="card" style="margin-bottom:12px">
+      <div class="card-head"><div class="card-title">Top posts</div><div class="card-sub">Highest-scoring posts linking @${esc(h)}</div></div>
+      <div class="table-wrap"><table class="data"><thead><tr><th>Day</th><th>Post</th><th>By</th><th class="num">Score</th><th class="num">Cmts</th></tr></thead><tbody>${rd.top_posts.map(postRow).join("")}</tbody></table></div>
+    </div>
+    <div class="card">
+      <div class="card-head"><div class="card-title">Most recent</div></div>
+      <div class="table-wrap"><table class="data"><thead><tr><th>Day</th><th>Post</th><th>By</th><th class="num">Score</th><th class="num">Cmts</th></tr></thead><tbody>${rd.recent_posts.map(postRow).join("")}</tbody></table></div>
+    </div>
+  `;
+}
+
 export async function openPostDrawer(postInfo) {
   const mySeq = ++drawerSeq;
   const ym =
@@ -507,6 +573,18 @@ export async function openPostDrawer(postInfo) {
     const pRows = await dbh.query("SELECT * FROM posts WHERE id = ?", [postInfo.id]);
     if (mySeq !== drawerSeq) return;
     const pRow = pRows[0];
+    if (!pRow) {
+      const shard = (ctxRef.manifest.shards || []).find((x) => x.month === ym);
+      const built = shard?.built_ms ? new Date(shard.built_ms).toISOString().slice(0, 16).replace("T", " ") + " UTC" : "an earlier build";
+      const titleEl2 = document.getElementById("drawerPostTitle");
+      if (titleEl2.textContent === "Loading thread…") titleEl2.textContent = `Post #${postInfo.id}`;
+      document.getElementById("drawerCurveWrap").innerHTML =
+        '<div class="muted mono" style="padding:36px 0;text-align:center;font-size:12px">No snapshot history available.</div>';
+      shardNote.textContent = "not in shard";
+      status.textContent = "not archived yet";
+      out.innerHTML = `<div class="callout caveat">This post isn't in the <b>${esc(ym)}</b> thread archive yet. That shard was last built <b>${esc(built)}</b>, and posts made after that are added at the next data build.${extUrl ? " You can still open it on patriots.win (button above)." : ""}</div>`;
+      return;
+    }
     if (pRow) {
       document.getElementById("drawerPostTitle").textContent = pRow.title || `Post #${pRow.id}`;
       const tier = ctxRef.authorMap.get(pRow.author)?.tier || "regular";

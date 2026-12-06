@@ -7,6 +7,7 @@ import {
   esc,
   fmtInt,
   weekStripHtml,
+  xHandleHtml,
 } from "../api.js";
 import { renderSpanDailyChart } from "../charts.js";
 
@@ -211,7 +212,7 @@ export function createOverviewView(ctx, nav) {
               ${topXHandles
                 .map(
                   (x) => `<tr>
-                    <td class="mono"><a href="https://x.com/${encodeURIComponent(x.handle)}" target="_blank" rel="noopener">@${esc(x.handle)}</a></td>
+                    <td class="mono">${xHandleHtml(x.handle)}</td>
                     <td class="num">${fmtInt(x.posts)}</td>
                     <td class="num">${fmtInt(x.stickies)}</td>
                     <td class="num muted">${x.top_author_pct}%</td>

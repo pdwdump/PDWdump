@@ -7,6 +7,7 @@ import {
   fmtInt,
   loadDay,
   mountInfiniteList,
+  xHandleHtml,
 } from "../api.js";
 import { renderChart, renderHourlyChart } from "../charts.js";
 
@@ -464,7 +465,7 @@ export function createDailyView(ctx, nav) {
         pageSize: 40,
         emptyHtml: `<tr><td colspan="7" class="muted" style="text-align:center;padding:16px">No posts matched this timespan.</td></tr>`,
         renderItem: (p) => `<tr class="clickable" data-post-id="${p.id}" data-post-uuid="${esc(p.uuid || "")}" data-post-month="${p.month}">
-          <td><span class="post-link">${esc(p.title)}</span> ${p.is_stickied ? '<span class="sig-pill sig-power">sticky</span>' : ""}<div class="mono muted" style="font-size:10.5px">${esc(p.domain || "self")}${p.x_handle ? ` · @${esc(p.x_handle)}` : ""}</div></td>
+          <td><span class="post-link">${esc(p.title)}</span> ${p.is_stickied ? '<span class="sig-pill sig-power">sticky</span>' : ""}<div class="mono muted" style="font-size:10.5px">${esc(p.domain || "self")}${p.x_handle ? ` · ${xHandleHtml(p.x_handle)}` : ""}</div></td>
           <td>${authorHtml(p.author, p.tier)}</td>
           <td class="num muted">${p.day}</td>
           <td class="num">${fmtInt(p.peak_score)}</td>

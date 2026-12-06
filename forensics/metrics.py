@@ -948,10 +948,87 @@ class ForensicAnalyzer:
         }
 
     # ------------------------------------------------------------------
+    # Clock & batch signals (exact timestamps; immune to hourly snapshot cadence)
+    # ------------------------------------------------------------------
+    def compute_clock_signals(self) -> dict[str, dict[str, float]]:
+        """Per-author scheduling fingerprints from exact post/comment timestamps.
+
+        clock_cons  : mean leave-one-out cosine between each busy day's 24h histogram and the rest
+                      (1.0 = identical hours every day)
+        sched_match : share of the account's usual hours whose count on a given day exactly
+                      equals its usual count (a scheduler repeats the same per-hour counts)
+        burst       : Goh-Barabasi burstiness of gaps <=6h (-1 periodic, 0 random, >0 bursty)
+        batch_posts : consecutive posts (different links) submitted <15s apart
+        batch_1s    : the same but <1s apart (faster than a person can submit)
+        batch_media : share of <15s batch posts that are image uploads
+        """
+        H, D = 3_600_000, 86_400_000
+        ts: dict[str, list[int]] = defaultdict(list)
+        for a, ms in self.conn.execute("SELECT author, created_ms FROM comments WHERE author <> '' AND created_ms > 0"):
+            ts[a].append(ms)
+        a_posts: dict[str, list[tuple[int, str, bool]]] = defaultdict(list)
+        for p in self.posts.values():
+            ts[p["author"]].append(p["created_ms"])
+            dom = (p["domain"] or "").lower()
+            is_media = (not dom) or dom.startswith("media.") or dom in ("i.imgur.com", "imgur.com")
+            a_posts[p["author"]].append((p["created_ms"], p["link"] or str(p["id"]), is_media))
+
+        def _cos(u: list[int], v: list[int]) -> float:
+            nu = math.sqrt(sum(i * i for i in u))
+            nv = math.sqrt(sum(i * i for i in v))
+            return sum(i * j for i, j in zip(u, v)) / (nu * nv) if nu and nv else 0.0
+
+        out: dict[str, dict[str, float]] = {}
+        for a, t in ts.items():
+            sig = {"clock_cons": 0.0, "sched_match": 0.0, "sched_hours": 0, "burst": 0.0, "busy_days": 0,
+                   "batch_posts": 0, "batch_1s": 0, "batch_media": 0.0}
+            if len(t) >= 150:
+                t.sort()
+                prof = [0] * 24
+                dv: dict[int, list[int]] = defaultdict(lambda: [0] * 24)
+                for x in t:
+                    h = (x // H) % 24
+                    prof[h] += 1
+                    dv[x // D][h] += 1
+                busy = [d for d, v in dv.items() if sum(v) >= 6]
+                sig["busy_days"] = len(busy)
+                if len(busy) >= 7:
+                    sig["clock_cons"] = sum(_cos(dv[d], [p - q for p, q in zip(prof, dv[d])]) for d in busy) / len(busy)
+                    modal = [Counter(dv[d][h] for d in busy).most_common(1)[0][0] for h in range(24)]
+                    sched = [h for h in range(24) if modal[h] > 0]
+                    if sched:
+                        sig["sched_hours"] = len(sched)
+                        sig["sched_match"] = sum(
+                            sum(1 for h in sched if dv[d][h] == modal[h]) / len(sched) for d in busy
+                        ) / len(busy)
+                    gaps = [(b - c) for c, b in zip(t, t[1:]) if 0 < (b - c) <= 6 * H]
+                    if len(gaps) >= 50:
+                        mu = sum(gaps) / len(gaps)
+                        sd = math.sqrt(sum((g - mu) ** 2 for g in gaps) / len(gaps))
+                        sig["burst"] = (sd - mu) / (sd + mu) if (sd + mu) else 0.0
+            pl = sorted(a_posts.get(a, []))
+            if len(pl) >= 30:
+                b15 = b1 = bm = 0
+                for (t0, l0, _m0), (t1, l1, m1) in zip(pl, pl[1:]):
+                    if l0 == l1:
+                        continue
+                    dt = t1 - t0
+                    if dt < 15_000:
+                        b15 += 1
+                        bm += 1 if m1 else 0
+                        if dt < 1_000:
+                            b1 += 1
+                sig["batch_posts"], sig["batch_1s"] = b15, b1
+                sig["batch_media"] = bm / b15 if b15 else 0.0
+            out[a] = sig
+        return out
+
+    # ------------------------------------------------------------------
     # Stage 5: Nuanced Author Profiling & Top-Comment Bucket Generation
     # ------------------------------------------------------------------
     def build_author_profiles(self, cdata: dict[str, Any]) -> list[dict[str, Any]]:
         print("  [5/6] Scoring author profiles (modpet, bot, shill, troll, burner, power) & top comments...")
+        clock_sig = self.compute_clock_signals()
         a_posts: Counter[str] = Counter()
         a_stickies: Counter[str] = Counter()
         a_removed_posts: Counter[str] = Counter()
@@ -1212,6 +1289,40 @@ class ForensicAnalyzer:
                 bot_score += 15
                 bot_reasons.append(f"{fast_n} sub-60s snipes ({fast_rate}%)")
 
+            # 2. Clockwork schedule: the same hours (and the same per-hour counts) every day, without human bursts
+            cs = clock_sig.get(a, {})
+            c_cons, c_sched, c_burst = cs.get("clock_cons", 0.0), cs.get("sched_match", 0.0), cs.get("burst", 0.0)
+            if cs.get("busy_days", 0) >= 14 and cs.get("sched_hours", 0) >= 6 and c_sched >= 0.5 and c_cons >= 0.7:
+                bot_score += 45
+                bot_reasons.append(
+                    f"runs on a fixed schedule: same per-hour counts on {int(round(c_sched*100))}% of days "
+                    f"across {cs['sched_hours']}h/day (clock consistency {int(round(c_cons*100))}%)"
+                )
+                if c_burst <= 0.0:
+                    bot_score += 15
+                    bot_reasons.append(f"evenly spaced actions, no human bursts (burstiness {c_burst:+.2f})")
+            elif cs.get("busy_days", 0) >= 21 and c_cons >= 0.72 and c_burst <= 0.05:
+                bot_score += 26
+                bot_reasons.append(
+                    f"metronome clock: {int(round(c_cons*100))}% day-to-day hour consistency with no human bursts (burstiness {c_burst:+.2f})"
+                )
+            elif cs.get("busy_days", 0) >= 21 and c_cons >= 0.68 and c_burst <= 0.15:
+                bot_score += 12
+                bot_reasons.append(f"highly regular daily clock ({int(round(c_cons*100))}% consistency, burstiness {c_burst:+.2f})")
+
+            # 2b. Batch posting: distinct links submitted seconds apart
+            b15, b1, bmed = cs.get("batch_posts", 0), cs.get("batch_1s", 0), cs.get("batch_media", 0.0)
+            if b1 >= 20:
+                bot_score += 55
+                bot_reasons.append(f"{b1} posts submitted <1s after the previous one (scripted submission)")
+            elif b15 >= 50 and b15 >= 0.08 * posts_n:
+                if bmed < 0.5:
+                    bot_score += 38
+                    bot_reasons.append(f"batch-posts links: {b15} posts <15s apart ({int(round(100*b15/max(1,posts_n)))}% of posts)")
+                else:
+                    bot_score += 14
+                    bot_reasons.append(f"rapid image dumps: {b15} uploads <15s apart")
+
             # 5. Extreme daily velocity combined with mechanical clock or copy-paste
             if cmts_per_day >= 65 and active_days >= 5 and (max_sleep_gap <= 3 or dup_pct >= 20):
                 bot_score += 20
@@ -1412,6 +1523,11 @@ class ForensicAnalyzer:
                 "site_cmt_karma": u.get("comment_score"),
                 "bot_score": bot_score,
                 "bot_reasons": bot_reasons,
+                "clock_cons": round(c_cons * 100),
+                "sched_match": round(c_sched * 100),
+                "burst": round(c_burst * 100),
+                "batch_posts": b15,
+                "batch_1s": b1,
                 "burner_score": burner_score,
                 "burner_rank": burner_rank,
                 "burner_reasons": burner_reasons,

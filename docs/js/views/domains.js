@@ -1,6 +1,6 @@
 // Domains & Extracted X (@handle) Ecosystem Intelligence
 
-import { authorHtml, esc, fmtInt, mountInfiniteList, weekStripHtml } from "../api.js";
+import { authorHtml, esc, fmtInt, mountInfiniteList, weekStripHtml, xHandleHtml } from "../api.js";
 
 export function createDomainsView(ctx, nav) {
   const state = {
@@ -127,7 +127,7 @@ export function createDomainsView(ctx, nav) {
           items: rows,
           pageSize: 40,
           renderItem: (x) => `<tr>
-            <td class="mono"><a href="https://x.com/${encodeURIComponent(x.handle)}" target="_blank" rel="noopener">@${esc(x.handle)} ↗</a></td>
+            <td class="mono">${xHandleHtml(x.handle)}</td>
             <td class="num">${fmtInt(x.posts)}</td>
             <td class="num">${x.stickies ? `<span style="color:var(--amber)">${fmtInt(x.stickies)}</span>` : "0"}</td>
             <td class="num">${x.sticky_pct >= 8 ? `<span class="sig-pill sig-power">${x.sticky_pct}%</span>` : x.sticky_pct + "%"}</td>
@@ -195,7 +195,7 @@ export function createDomainsView(ctx, nav) {
               .slice(0, 25)
               .map(
                 (r) => `<tr>
-                  <td class="mono">${isX ? `<a href="https://x.com/${encodeURIComponent(r.key)}" target="_blank" rel="noopener">@${esc(r.key)}</a>` : esc(r.key)}</td>
+                  <td class="mono">${isX ? xHandleHtml(r.key) : esc(r.key)}</td>
                   <td class="num">${r.prior}</td>
                   <td class="num"><b>${r.recent}</b></td>
                   <td class="num muted">${fmtInt(r.total)}</td>

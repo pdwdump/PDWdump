@@ -5,6 +5,7 @@ Usage:
     python3 build.py
     python3 build.py --db /home/kai/Code/pdw2/patriots.db --out docs/data
     python3 build.py --skip-shards   # fast JSON-only rebuild
+    python3 build.py --shards latest # JSON + only the current month's SQLite shard (routine update)
 """
 from __future__ import annotations
 
@@ -105,7 +106,7 @@ def _write_table_bin(path: Path, all_by_vol: list[dict], n_weeks: int) -> int:
         return m
 
     buf = bytearray()
-    buf += b"PDW2"
+    buf += b"PDW3"
     buf += struct.pack("<IHI", n, n_weeks, len(meta_bytes))
     buf += meta_bytes
 
@@ -143,6 +144,11 @@ def _write_table_bin(path: Path, all_by_vol: list[dict], n_weeks: int) -> int:
     buf += _u16(joined_map[a.get("joined") or ""] for a in all_by_vol)
     buf += _u8(tz_map[a.get("tz", "")] for a in all_by_vol)
     buf += _u16(shill_map[a.get("shill_target", "")] for a in all_by_vol)
+    buf += _u8(max(0, min(100, a.get("clock_cons", 0) or 0)) for a in all_by_vol)
+    buf += _u8(max(0, min(100, a.get("sched_match", 0) or 0)) for a in all_by_vol)
+    buf += _u8(max(0, min(200, (a.get("burst", 0) or 0) + 100)) for a in all_by_vol)
+    buf += _u16(a.get("batch_posts", 0) or 0 for a in all_by_vol)
+    buf += _u16(a.get("batch_1s", 0) or 0 for a in all_by_vol)
 
     # Nibble-packed 24h clocks (12 bytes/user) & weekly sparklines ((W+1)//2 bytes/user)
     for a in all_by_vol:
@@ -161,6 +167,61 @@ def _djb2_bucket(name: str) -> str:
     return f"{h & 0x3F:02x}"
 
 
+def _build_x_rundowns(posts: dict, tier_of: dict[str, str], min_posts: int = 3) -> dict[str, dict]:
+    """Per-@handle rundown of the posts that link to it (so the UI never sends users to x.com)."""
+    by_h: dict[str, list[dict]] = {}
+    for p in posts.values():
+        h = p.get("x_handle")
+        if h:
+            by_h.setdefault(h, []).append(p)
+    n_all = max(1, len(posts))
+    site_sticky = sum(1 for p in posts.values() if p["is_stickied"]) / n_all
+
+    def mini(p: dict) -> dict:
+        return {
+            "id": p["id"], "uuid": p["uuid"], "month": p["month"], "day": p["day"],
+            "title": (p["title"] or "")[:180], "author": p["author"], "tier": tier_of.get(p["author"], "regular"),
+            "score": p["peak_score"], "cmts": p["peak_comments"], "sticky": bool(p["is_stickied"]),
+            "removed": bool(p["is_removed"]),
+        }
+
+    out: dict[str, dict] = {}
+    for h, ps in by_h.items():
+        if len(ps) < min_posts:
+            continue
+        ps.sort(key=lambda p: p["created_ms"])
+        authors: dict[str, list[int]] = {}
+        months: dict[str, int] = {}
+        for p in ps:
+            st = authors.setdefault(p["author"], [0, 0])
+            st[0] += 1
+            st[1] += 1 if p["is_stickied"] else 0
+            months[p["month"]] = months.get(p["month"], 0) + 1
+        scores = sorted(p["peak_score"] for p in ps)
+        stickies = sum(1 for p in ps if p["is_stickied"])
+        top_auth = sorted(authors.items(), key=lambda kv: (-kv[1][0], kv[0]))[:15]
+        out[h] = {
+            "handle": h,
+            "posts": len(ps),
+            "stickies": stickies,
+            "sticky_pct": round(100 * stickies / len(ps), 1),
+            "sticky_x_site": round((stickies / len(ps)) / max(1e-9, site_sticky), 2),
+            "avg_score": round(sum(scores) / len(scores), 1),
+            "med_score": scores[len(scores) // 2],
+            "first_day": ps[0]["day"],
+            "last_day": ps[-1]["day"],
+            "unique_authors": len(authors),
+            "authors": [
+                {"author": a, "tier": tier_of.get(a, "regular"), "posts": n, "stickies": s}
+                for a, (n, s) in top_auth
+            ],
+            "months": months,
+            "top_posts": [mini(p) for p in sorted(ps, key=lambda p: -p["peak_score"])[:15]],
+            "recent_posts": [mini(p) for p in ps[-10:][::-1]],
+        }
+    return out
+
+
 def _write_json(path: Path, obj: object) -> int:
     path.parent.mkdir(parents=True, exist_ok=True)
     text = json.dumps(obj, separators=(",", ":"), ensure_ascii=False)
@@ -173,6 +234,12 @@ def main() -> None:
     ap.add_argument("--db", type=Path, default=DEFAULT_SOURCE_DB, help="Source patriots.db path")
     ap.add_argument("--out", type=Path, default=DEFAULT_OUT_DIR, help="Output data directory")
     ap.add_argument("--skip-shards", action="store_true", help="Skip building monthly .sqlite shards")
+    ap.add_argument(
+        "--shards",
+        default="all",
+        help="Which monthly shards to rebuild: all (default), latest, or a comma list like 2026-11,2026-12. "
+        "Untouched months keep their existing .sqlite files (keeps git history small).",
+    )
     args = ap.parse_args()
 
     t0 = time.time()
@@ -211,9 +278,19 @@ def main() -> None:
     shard_meta: list[dict] = []
     db_dir = args.out / "db"
 
-    if not args.skip_shards:
-        print(f"Building {len(months)} trimmed monthly SQLite shards...")
-        for ym in months:
+    if args.skip_shards:
+        rebuild: set[str] = set()
+    elif args.shards == "all":
+        rebuild = set(months)
+    elif args.shards == "latest":
+        rebuild = set(months[-1:])
+    else:
+        rebuild = {m.strip() for m in args.shards.split(",") if m.strip()}
+    if rebuild:
+        print(f"Building {len(rebuild)} of {len(months)} trimmed monthly SQLite shards: {', '.join(sorted(rebuild))}")
+    for ym in months:
+        p = db_dir / f"{ym}.sqlite"
+        if ym in rebuild or not p.exists() and not args.skip_shards:
             ts = time.time()
             s_ms, e_ms = _month_bounds_ms(ym)
             meta = build_monthly_shard(
@@ -224,22 +301,16 @@ def main() -> None:
                 db_dir,
                 flagged_post_ids=analyzer.flagged_post_ids_by_month.get(ym),
             )
-            shard_meta.append(meta)
             print(
                 f"  {ym}.sqlite: {meta['size_bytes']/1e6:5.1f} MB | "
                 f"posts={meta['posts']:,} snaps={meta['post_snapshots']:,} "
-                f"cmts={meta['comments']:,} spikes={meta['comment_spikes']:,} ({time.time()-ts:.1f}s)"
+                f"cmts={meta['comments']:,} ({time.time()-ts:.1f}s)"
             )
-    else:
-        for ym in months:
-            p = db_dir / f"{ym}.sqlite"
-            shard_meta.append(
-                {
-                    "month": ym,
-                    "path": f"data/db/{ym}.sqlite",
-                    "size_bytes": p.stat().st_size if p.exists() else 0,
-                }
-            )
+        else:
+            meta = {"month": ym, "path": f"data/db/{ym}.sqlite", "size_bytes": p.stat().st_size if p.exists() else 0}
+        # When the shard was built: posts newer than this aren't in it yet (shown by the post drawer)
+        meta["built_ms"] = int(p.stat().st_mtime * 1000) if p.exists() else 0
+        shard_meta.append(meta)
 
     exports = analyzer.build_exports(cdata, shard_meta)
     exports["core"]["source_db_bytes"] = src_size
@@ -325,6 +396,19 @@ def main() -> None:
         hash_buckets.setdefault(bk, {})[a["author"]] = a
     for bk, bmap in hash_buckets.items():
         json_bytes += _write_json(authors_dir / "by_hash" / f"{bk}.json", bmap)
+
+    # @X handle rundowns, hashed into 64 buckets (lower-cased handle) for the in-app handle drawer
+    tier_of = {a["author"]: a.get("tier", "regular") for a in authors}
+    x_runs = _build_x_rundowns(analyzer.posts, tier_of)
+    x_buckets: dict[str, dict[str, dict]] = {}
+    for h, rd in x_runs.items():
+        x_buckets.setdefault(_djb2_bucket(h), {})[h] = rd
+    x_dir = args.out / "x"
+    if x_dir.exists():
+        shutil.rmtree(x_dir)
+    for bk, bmap in x_buckets.items():
+        json_bytes += _write_json(x_dir / f"{bk}.json", bmap)
+    print(f"  X handle rundowns: {len(x_runs):,} handles in {len(x_buckets)} buckets")
 
     for ym, mb in exports["months"].items():
         json_bytes += _write_json(args.out / "months" / f"{ym}.json", mb)
