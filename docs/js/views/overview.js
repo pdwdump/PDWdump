@@ -145,7 +145,7 @@ export function createOverviewView(ctx, nav) {
               <div class="card-head">
                 <div>
                   <div class="card-title">Emerging Now: ${esc(H.emerging.from)} → ${esc(H.emerging.to)}</div>
-                  <div class="card-sub">Stories and topics mentioned at least 2× more in the last 14 days than in the 8 weeks before.</div>
+                  <div class="card-sub">Stories and topics rising in the last 14 days against the 8 weeks before, ranked by how unusual the rise is.</div>
                 </div>
                 <a class="btn btn-sm" href="#/narratives/Emerging">Narrative Pulse →</a>
               </div>

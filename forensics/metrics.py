@@ -133,16 +133,34 @@ NARRATIVE_TERMS: list[tuple[str, str, tuple[str, ...], tuple[str, ...], tuple[st
     ("Election Fraud / Mail-in", "Government & Investigations", ("rigged", "rigging", "mailin"), (), ("stolen election", "election was stolen", "voter fraud", "election fraud", "mail in")),
     ("Midterms / Redistricting", "Government & Investigations", ("midterm", "midterms", "redistricting", "gerrymander", "gerrymandering"), (), ()),
     ("Shutdown / Filibuster", "Government & Investigations", ("shutdown", "filibuster", "filibustering"), (), ("shut down",)),
+    ("Treason / Tribunals / Executions", "Government & Investigations", ("treason", "treasonous", "traitor", "traitors", "tribunal", "tribunals", "gitmo", "execution", "executions", "executed"), (), ("firing squad", "death penalty", "military tribunal", "military tribunals")),
+    ("Indictments / Arrests", "Government & Investigations", ("indicted", "indictment", "indictments", "indict", "arrested", "arrests", "prosecuted", "prosecute", "prosecution", "convicted"), (), ("grand jury", "perp walk")),
+    ("Courts / Judges / SCOTUS", "Government & Investigations", ("scotus", "judge", "judges", "injunction", "injunctions", "alito"), (), ("supreme court", "activist judge", "activist judges", "federal judge")),
+    ("Pardons", "Government & Investigations", ("pardon", "pardons", "pardoned", "pardoning"), (), ()),
+    ("CIA / Intelligence Agencies", "Government & Investigations", ("cia", "nsa", "dni", "odni", "gabbard"), (), ("intelligence community", "five eyes")),
+    ("Russiagate / Comey / Brennan", "Government & Investigations", ("comey", "brennan", "clapper", "russiagate", "obamagate", "strzok"), (), ("crossfire hurricane", "steele dossier", "russia hoax")),
+    ("National Guard / Insurrection Act", "Government & Investigations", ("guardsmen",), (), ("national guard", "insurrection act", "martial law")),
 
     # 5. Opposition figures: specific opponents, not "Democrats" in general
     ("Mamdani", "Opposition Figures", ("mamdani", "zohran"), (), ()),
+    ("Obama", "Opposition Figures", ("obama", "obamas", "barack", "obummer"), (), ()),
+    ("Biden / Autopen", "Opposition Figures", ("biden", "bidens", "autopen"), (), ("biden crime family",)),
+    ("Clintons", "Opposition Figures", ("hillary", "clinton", "clintons"), (), ()),
     ("Newsom / Pritzker / Walz", "Opposition Figures", ("newsom", "newscum", "pritzker", "walz"), (), ()),
     ("AOC / Squad", "Opposition Figures", ("aoc", "tlaib", "crockett"), (), ()),
     ("Schumer / Pelosi / Jeffries", "Opposition Figures", ("schumer", "pelosi", "jeffries"), (), ()),
     ("Antifa / No Kings", "Opposition Figures", ("antifa",), (), ("no kings",)),
     ("Soros / Globalists", "Opposition Figures", ("soros", "globalist", "globalists", "globalism", "wef", "davos"), (), ()),
 
-    # 6. World & economy
+    # 6. Policy & issues
+    ("Guns / 2A", "Policy & Issues", ("2a", "atf", "nfa", "nra"), (), ("second amendment", "gun ban", "gun control", "red flag", "ar 15", "assault weapons")),
+    ("Censorship / Free Speech", "Policy & Issues", ("censorship", "censored", "censor", "disinformation", "misinformation", "deplatformed"), (), ("free speech", "hate speech")),
+    ("Spending / Fraud / Tax Dollars", "Policy & Issues", ("fraud", "embezzlement", "embezzled", "grift", "grifters", "laundering", "kickbacks", "boondoggle"), (), ("tax dollars", "taxpayer money", "taxpayer dollars", "money laundering", "waste fraud")),
+    ("Welfare / Medicaid / SNAP", "Policy & Issues", ("welfare", "medicaid", "ebt"), (), ("food stamps", "snap benefits")),
+    ("Healthcare / Obamacare", "Policy & Issues", ("obamacare", "aca", "medicare", "healthcare"), (), ("health care", "health insurance")),
+    ("The Fed / Interest Rates", "Policy & Issues", ("powell",), (), ("federal reserve", "interest rate", "interest rates", "rate cut", "rate cuts")),
+
+    # 7. World & economy
     ("Venezuela / Boat Strikes", "World & Economy", ("venezuela", "venezuelan", "maduro"), (), ("boat strike", "boat strikes", "drug boat", "drug boats")),
     ("Iran", "World & Economy", ("iran", "iranian", "iranians"), (), ()),
     ("Russia / Ukraine", "World & Economy", ("russia", "russian", "putin", "ukraine", "ukrainian", "zelensky", "zelenskyy"), (), ()),
@@ -670,11 +688,10 @@ class ForensicAnalyzer:
 
         # Auto-discover this archive's news stories from post titles, then scan for them alongside the
         # curated terms. Stories covered by a curated term (e.g. Massie) are skipped.
-        curated_words = {w.lower() for t in NARRATIVE_TERMS for w in t[2]}
-        self.stories = [
-            st for st in discover_stories(self.posts)
-            if not st["names"] or not all(n.lower() in curated_words for n in st["names"])
-        ]
+        curated_words = {w.lower() for t in NARRATIVE_TERMS for w in t[2]} | {
+            ph for t in NARRATIVE_TERMS for ph in t[4]
+        }
+        self.stories = discover_stories(self.posts, known_words=curated_words)
         self.pulse_terms = list(NARRATIVE_TERMS) + [
             (st["label"], "Stories", st["names"], (), st["phrases"]) for st in self.stories
         ]

@@ -221,6 +221,32 @@ def _build_x_rundowns(posts: dict, tier_of: dict[str, str], min_posts: int = 3) 
     return out
 
 
+def _emerging_now(nar: dict, win: int = 14) -> list[tuple[dict, float, int]]:
+    """Topics rising over the last `win` days vs the 8 weeks before. Same rule as isRising() in
+    docs/js/views/narratives.js: small topics that at least doubled, or big ones with a large,
+    significant (Poisson z >= 5) rise. Sorted by z."""
+    items = nar.get("day_items") or []
+    n = len(items)
+    if n < win + 14:
+        return []
+    start, b_start = n - win, max(0, n - win - 56)
+    r_items, b_items = sum(items[start:]), sum(items[b_start:start])
+    min_hits = round(25 * math.sqrt(win / 14))
+    out = []
+    for t in nar["terms"]:
+        dc = t.get("day_counts") or []
+        r, b = sum(dc[start:]), sum(dc[b_start:start])
+        if not r_items or not b_items:
+            continue
+        surge = (r / r_items) / ((b + 1) / b_items)
+        exp = b * r_items / b_items
+        z = (r - exp) / math.sqrt(exp + 4)
+        if (surge >= 2 and r >= min_hits) or (z >= 5 and r - exp >= 30 and surge >= 1.25):
+            out.append((z, t, round(surge, 1), r))
+    out.sort(key=lambda x: -x[0])
+    return [(t, sg, r) for _, t, sg, r in out]
+
+
 _X_DOMAINS = {"twitter.com", "x.com", "mobile.twitter.com", "www.twitter.com", "www.x.com", "fxtwitter.com", "vxtwitter.com", "nitter.net"}
 
 
@@ -376,10 +402,7 @@ def main() -> None:
     post_mix = _post_mix(analyzer.posts, analyzer.priv_map)
     nar = exports["narratives"]
     nar_days = nar.get("days") or []
-    emerging_now = sorted(
-        (t for t in nar["terms"] if (t.get("surge") or 0) >= 2 and (t.get("recent_hits") or 0) >= 25),
-        key=lambda t: -t["surge"],
-    )[:12]
+    emerging_now = _emerging_now(nar)[:12]
     exports["core"]["headlines"] = {
         "post_mix": post_mix,
         # Same rule as the Narrative Pulse Emerging tab (last 14 days vs the 8 weeks before)
@@ -387,8 +410,8 @@ def main() -> None:
             "from": nar_days[-14] if len(nar_days) >= 14 else (nar_days[0] if nar_days else ""),
             "to": nar_days[-1] if nar_days else "",
             "terms": [
-                {"term": t["term"], "category": t["category"], "surge": t["surge"], "recent": t["recent_hits"]}
-                for t in emerging_now
+                {"term": t["term"], "category": t["category"], "surge": sg, "recent": r}
+                for t, sg, r in emerging_now
             ],
         },
         "sticky_multiplier": st["value"]["multiplier"],

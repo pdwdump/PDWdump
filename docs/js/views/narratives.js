@@ -13,12 +13,19 @@ const CAT_COLORS = {
   "Government & Investigations": "52, 211, 153", // emerald
   "Opposition Figures": "251, 113, 133", // rose
   "World & Economy": "96, 165, 250", // blue
+  "Policy & Issues": "250, 204, 21", // yellow
 };
 const ALL = "All Categories";
 const SURGE_MIN = 2;
 const BASELINE_DAYS = 56; // the 8 weeks before the window
 const WINDOWS = [7, 14, 30];
 const minHits = (win) => Math.round(25 * Math.sqrt(win / 14)); // ~18 / 25 / 37
+// Emerging = small topics that at least doubled, or big topics with a large, significant rise.
+// (Keep in step with _emerging_now() in build.py.)
+const isRising = (st, win) =>
+  !!st &&
+  st.surge != null &&
+  ((st.surge >= SURGE_MIN && st.recent >= minHits(win)) || (st.z >= 5 && st.excess >= 30 && st.surge >= 1.25));
 
 export function createNarrativesView(ctx, nav) {
   const state = {
@@ -116,7 +123,11 @@ export function createNarrativesView(ctx, nav) {
       for (let i = start; i <= end; i++) r += dc[i] || 0;
       for (let i = bStart; i < start; i++) b += dc[i] || 0;
       const surge = rItems && bItems ? (r / rItems) / ((b + 1) / bItems) : null;
-      out.set(t.term, { surge: surge == null ? null : Math.round(surge * 10) / 10, recent: r });
+      // Significance of the rise: excess over the expected count in Poisson standard deviations, so
+      // a big topic going 250 -> 880 ranks alongside a small one going 15 -> 175.
+      const exp = bItems ? (b * rItems) / bItems : 0;
+      const z = (r - exp) / Math.sqrt(exp + 4);
+      out.set(t.term, { surge: surge == null ? null : Math.round(surge * 10) / 10, recent: r, z, excess: r - exp });
     }
     return out;
   }
@@ -286,14 +297,14 @@ export function createNarrativesView(ctx, nav) {
     const win = getWindow();
     const isEmerging = (t) => {
       const st = surge.get(t.term);
-      return st && st.surge != null && st.surge >= SURGE_MIN && st.recent >= minHits(state.win);
+      return isRising(st, state.win);
     };
     const inCat = (t) =>
       state.category === ALL || (state.category === "Emerging" ? isEmerging(t) : t.category === state.category);
     let filtered = terms.filter(
       (t) => inCat(t) && (!q || t.term.toLowerCase().includes(q) || t.category.toLowerCase().includes(q))
     );
-    if (state.category === "Emerging") filtered = filtered.slice().sort((a, b) => surge.get(b.term).surge - surge.get(a.term).surge);
+    if (state.category === "Emerging") filtered = filtered.slice().sort((a, b) => surge.get(b.term).z - surge.get(a.term).z);
     if (state.category === "Stories")
       filtered = filtered.slice().sort((a, b) =>
         state.storySort === "size" ? b.total - a.total : (a.peak_day < b.peak_day ? 1 : a.peak_day > b.peak_day ? -1 : 0)
@@ -313,7 +324,7 @@ export function createNarrativesView(ctx, nav) {
       <div class="view-header">
         <div>
           <h1 class="view-title">Narrative Pulse</h1>
-          <div class="view-sub"><b>Emerging</b>: terms and stories mentioned at least ${SURGE_MIN}× more in the chosen window than in the 8 weeks before it; step back through time with ◀ ▶. <b>Stories</b>: specific stories found automatically from bursts in post titles, rebuilt every data update. The rest are tracked themes. Counted across all post titles &amp; comments.</div>
+          <div class="view-sub"><b>Emerging</b>: topics and stories rising in the chosen window against the 8 weeks before it; step back through time with ◀ ▶. <b>Stories</b>: specific stories found automatically from bursts in post titles, rebuilt every data update. The rest are tracked themes. Counted across all post titles &amp; comments.</div>
         </div>
         <div class="seg-bar" id="narModeBar">
           <button class="seg-btn ${state.mode === "rates" ? "active" : ""}" data-m="rates">Rate per 10k items</button>
@@ -327,7 +338,7 @@ export function createNarrativesView(ctx, nav) {
               <div class="card-head" style="flex-wrap:wrap;gap:10px">
                 <div>
                   <div class="card-title">Emerging ${state.win} days: ${esc(winLbl)}</div>
-                  <div class="card-sub">${filtered.length} terms at ${SURGE_MIN}×+ their rate over the prior 8 weeks (min ${minHits(state.win)} mentions in the window). Orange bars in the chart are the window.</div>
+                  <div class="card-sub">${filtered.length} topics rising against the prior 8 weeks: small ones that at least doubled (min ${minHits(state.win)} mentions), or big ones with a large, statistically clear rise. Ranked by how unusual the rise is; × is the rate vs before. Orange bars in the chart are the window.</div>
                 </div>
                 <div style="display:flex;gap:8px;align-items:center">
                   <button class="btn btn-sm" id="narWinPrev" ${win.start - state.win < 14 ? "disabled" : ""}>◀ ${state.win}d earlier</button>

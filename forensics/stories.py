@@ -28,6 +28,7 @@ told call called calls report reports reported story news live full clip post po
 big good bad best worst great real really right left way thing things lot every never ever always much many
 another other others own same such each both few several next former latest late early
 fifth second third free top end set use used dead killed shot arrested charged
+governor-elect president-elect mayor-elect reinstates
 """.split()
 )
 # Calendar words burst every year without being a story.
@@ -49,11 +50,19 @@ def _tokens(title: str) -> list[tuple[str, bool, str]]:
         t = m.group(0)
         if t.endswith("'s") or t.endswith("’s"):
             t = t[:-2]
+        elif len(t) > 2 and t[-1] in "sS" and t[-2].isdigit():
+            t = t[:-1]  # AR-15s -> AR-15
         out.append((t.lower(), t[:1].isupper(), t))
     return out
 
 
-def discover_stories(posts: dict, min_titles: int = 45, max_stories: int = 80) -> list[dict]:
+def discover_stories(
+    posts: dict,
+    min_titles: int = 45,
+    max_stories: int = 80,
+    known_words: set[str] | None = None,
+    recent_min_titles: int = 18,
+) -> list[dict]:
     """Return story dicts: {label, names, phrases, titles, peak_week, burst}."""
     week_tot: Counter[str] = Counter()
     gram_weeks: dict[str, Counter[str]] = defaultdict(Counter)
@@ -104,12 +113,16 @@ def discover_stories(posts: dict, min_titles: int = 45, max_stories: int = 80) -
     cands: dict[str, dict] = {}
     for g, wc in gram_weeks.items():
         n = sum(wc.values())
-        if n < min_titles:
+        if n < recent_min_titles:
             continue
         rates = [10000.0 * wc.get(w, 0) / week_tot[w] for w in weeks]
         srt = sorted(rates)
         med = srt[len(srt) // 2]
         pk_i = max(range(len(rates)), key=lambda i: rates[i])
+        # Smaller stories still count while they're new (peaking in the last 3 weeks), so the
+        # Emerging list sees them before they reach the full-archive threshold.
+        if n < min_titles and pk_i < len(weeks) - 3:
+            continue
         window = sum(wc.get(weeks[j], 0) for j in range(max(0, pk_i - 1), min(len(weeks), pk_i + 2)))
         burst_share = window / n
         spike = rates[pk_i] / (med + 2.0)
@@ -118,6 +131,8 @@ def discover_stories(posts: dict, min_titles: int = 45, max_stories: int = 80) -
         seen = gram_seen[g]
         if seen >= 15 and gram_caps[g] / seen < 0.6:
             continue  # mostly lowercase in normal sentences: a common word, not a name
+        if n < min_titles and " " not in g and (seen < 8 or gram_caps[g] / seen < 0.75):
+            continue  # small new single words need clear proper-noun evidence ("Reinstates" doesn't)
         cands[g] = {"n": n, "peak_i": pk_i, "burst": burst_share}
 
     # 2. Group grams that share titles into stories (union-find on co-occurrence)
@@ -164,16 +179,22 @@ def discover_stories(posts: dict, min_titles: int = 45, max_stories: int = 80) -
     for g in cands:
         clusters[find(g)].append(g)
 
+    known = known_words or set()
     stories = []
     for members in clusters.values():
-        top = max(members, key=lambda g: cands[g]["n"])
-        bigrams = [g for g in members if " " in g and cands[g]["n"] >= 0.35 * cands[top]["n"]]
+        # Words already tracked as themes (e.g. "usaid") can't name or carry a story on their own;
+        # the story keeps its new phrases instead ("usaid files", "samantha power").
+        fresh = [g for g in members if g not in known]
+        if not fresh:
+            continue
+        top = max(fresh, key=lambda g: cands[g]["n"])
+        bigrams = [g for g in fresh if " " in g and cands[g]["n"] >= 0.35 * cands[top]["n"]]
         label_g = max(bigrams, key=lambda g: cands[g]["n"]) if bigrams else top
         if " " not in label_g and len(in_bigrams.get(label_g, [])) >= 2:
             continue  # a bare shared name whose stories were split apart: ambiguous on its own
         label_set = set(gram_titles[label_g])
         keep = [label_g]
-        for g in members:
+        for g in fresh:
             if g == label_g or cands[g]["n"] < 0.15 * cands[top]["n"]:
                 continue
             if " " in g:
@@ -200,7 +221,9 @@ def discover_stories(posts: dict, min_titles: int = 45, max_stories: int = 80) -
                 "burst": round(cands[label_g]["burst"], 2),
             }
         )
-    stories.sort(key=lambda s: -s["titles"])
+    # Keep every story from the last 3 weeks, then the biggest older ones.
+    recent_weeks = set(weeks[-3:])
+    stories.sort(key=lambda s: (s["peak_week"] not in recent_weeks, -s["titles"]))
     stories = stories[:max_stories]
     stories.sort(key=lambda s: (s["peak_week"], -s["titles"]), reverse=True)
     return stories

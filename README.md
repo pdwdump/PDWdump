@@ -24,7 +24,7 @@ The archive is scraped hourly and sticky flags are only partially observed, so e
 - **Threads & Scores:** Score-by-age curves per content type, thread lifespans, the early-comment advantage, and thread depth.
 - **Domains & X Handles:** Link sources ranked by volume and submitter concentration, plus rising and fading sources month over month.
 - **Top Comments:** Most-upvoted comments, top commenters, most-removed users.
-- **Narrative Pulse:** *Emerging* (terms surging over the last 14 days vs the prior 8 weeks), *Stories* (auto-discovered each build from bursts of names/phrases in post titles, see `forensics/stories.py`), and a daily Story Timeline, and tracked themes (Community Slang, Factions & Figures, Groups & Identity, Government & Investigations, Opposition Figures, World & Economy) with top headlines per term. Emerging can be stepped back through time in 7/14/30-day windows.
+- **Narrative Pulse:** *Emerging* (topics rising against the prior 8 weeks: small ones that doubled, or big ones with a statistically large rise), *Stories* (auto-discovered each build from bursts of names/phrases in post titles, see `forensics/stories.py`), and a daily Story Timeline, and tracked themes (Community Slang, Factions & Figures, Groups & Identity, Government & Investigations, Opposition Figures, Policy & Issues, World & Economy) with top headlines per term. Emerging can be stepped back through time in 7/14/30-day windows.
 - **Evidence Drawer:** Slide-over dossier for any user or post.
 
 ## Architecture
