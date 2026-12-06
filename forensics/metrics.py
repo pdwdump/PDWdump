@@ -31,6 +31,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from . import KNOWN_MODERATORS
+from .stories import discover_stories
 
 X_HANDLE_RE = re.compile(
     r"(?:https?://)?(?:www\.|mobile\.)?(?:x\.com|twitter\.com|fxtwitter\.com|vxtwitter\.com|nitter\.net)/([A-Za-z0-9_]{1,30})(?:/|\?|$)",
@@ -77,76 +78,115 @@ _NON_ALNUM_TRANS = str.maketrans(
     " " * sum(1 for c in range(128) if not chr(c).isalnum()),
 )
 
-# Curated ~72 merged, high-signal narrative & sentiment terms across 10 buckets.
-# Similar & low-frequency terms are merged so every row has strong weekly signal.
-# Format: (Display Label, Bucket, exact_words_tuple, prefix_stems_tuple, multi_word_phrases_tuple)
-# Consolidated, high-signal Narrative & Sentiment Pulse terms (6 tight categories, all >=2,000 mentions + Hegseth)
+# Curated Narrative Pulse terms, written from inside the board: its own slang, its factional fights,
+# the groups it fixates on, and specific figures, rather than broad news buckets. Auto-discovered
+# stories (forensics/stories.py) are added at build time.
+# Format: (Display Label, Bucket, exact_words, prefix_stems, multi_word_phrases).
+# Exact words are matched lowercased, except ones containing a capital letter ("ICE"), which only
+# match written that way.
 NARRATIVE_TERMS: list[tuple[str, str, tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = [
-    # 1. Politics & Factions
-    ("Trump / GEOTUS", "Politics & Factions", ("trump", "trumps", "geotus"), (), ()),
-    ("Vance / Rubio", "Politics & Factions", ("vance", "jdvance", "rubio"), (), ("jd vance",)),
-    ("Hegseth", "Politics & Factions", ("hegseth",), (), ()),
-    ("MAGA / America First", "Politics & Factions", ("maga", "magas", "americafirst"), (), ("america first",)),
-    ("RINO / Uniparty", "Politics & Factions", ("rino", "rinos", "uniparty"), (), ("uni party",)),
-    ("Thune / Speaker Johnson", "Politics & Factions", ("thune",), (), ("speaker johnson", "mike johnson")),
-    ("Massie", "Politics & Factions", ("massie",), (), ()),
-    ("Tucker", "Politics & Factions", ("tucker",), (), ("tucker carlson",)),
+    # 1. Board talk: how the board talks about itself and its mood
+    ("Kek / Based", "Board Talk", ("kek", "keks", "kekd", "based", "basado"), (), ()),
+    ("Pedes / Frens", "Board Talk", ("pede", "pedes", "fren", "frens", "centipede", "centipedes"), (), ()),
+    ("Winning / 4D Chess", "Board Talk", ("winning",), (), ("tired of winning", "so much winning", "4d chess", "5d chess", "trust the plan", "enjoy the show")),
+    ("Nothing Ever Happens", "Board Talk", (), (), ("nothing ever happens", "nothing will happen", "nothing will come of", "nobody goes to jail", "no one goes to jail", "nobody will go to jail", "no one will go to jail", "where are the arrests", "no arrests", "zero arrests")),
+    ("Shills / Concern Trolls", "Board Talk", ("shill", "shills", "shilling", "shilly"), (), ("concern troll", "concern trolls", "concern trolling", "paid shill", "doomer shill")),
+    ("Feds / Glowies", "Board Talk", ("feds", "glowie", "glowies", "glowing", "fedpost", "fedposting", "fedboy", "fedboys", "glowboy"), (), ("fed post", "fbi plant", "glows in the dark", "glow in the dark")),
+    ("Doomers / Blackpill / Cope", "Board Talk", ("doomer", "doomers", "doomerism", "dooming", "blackpill", "blackpilled", "blackpilling", "cope", "coping", "copium", "seethe", "seething"), (), ("black pill",)),
+    ("Boomers / Normies", "Board Talk", ("boomer", "boomers", "boomercon", "boomercons", "normie", "normies", "zoomer", "zoomers"), (), ()),
+    ("Civil War / 1776", "Board Talk", ("1776", "secession", "secede"), (), ("civil war", "national divorce")),
+    ("Two-Tier Justice", "Board Talk", (), (), ("two tier", "two tiered", "2 tier", "rules for thee", "rules for me but not for thee")),
 
-    # 2. Opponents & Culture
-    ("Democrats", "Opponents & Culture", ("dem", "dems", "democrat", "democrats", "democratic"), (), ()),
-    ("Leftists / Commies", "Opponents & Culture", ("leftist", "leftists", "libtard", "libtards", "commie", "commies", "communist", "communists", "communism"), (), ()),
-    ("Antifa / Fake News", "Opponents & Culture", ("antifa", "fakenews"), (), ("fake news",)),
-    ("Soros / Globalists", "Opponents & Culture", ("soros", "globalist", "globalists", "globalism", "wef", "davos"), (), ()),
-    ("Mamdani", "Opponents & Culture", ("mamdani",), (), ()),
-    ("Christian", "Opponents & Culture", ("christian", "christians", "christianity", "christ"), (), ()),
-    ("Trans / DEI", "Opponents & Culture", ("trans", "transgender", "tranny", "trannies", "dei"), (), ()),
+    # 2. Movement fights: who's in, who's out, and the America First vs Israel First split
+    ("Israel First vs America First", "Movement Fights", ("israelfirst", "israelfirsters"), (), ("israel first", "israel firster", "israel firsters", "america first", "america last")),
+    ("Massie", "Movement Fights", ("massie",), (), ()),
+    ("Tucker Carlson", "Movement Fights", ("tucker",), (), ()),
+    ("Candace Owens", "Movement Fights", ("candace",), (), ()),
+    ("Fuentes / Groypers", "Movement Fights", ("fuentes", "groyper", "groypers", "groyp"), (), ()),
+    ("Charlie & Erika Kirk / TPUSA", "Movement Fights", ("tpusa", "erika", "kirk"), (), ("charlie kirk", "turning point")),
+    ("Laura Loomer", "Movement Fights", ("loomer",), (), ()),
+    ("MTG", "Movement Fights", ("mtg", "marjorie"), (), ("taylor greene",)),
+    ("Elon / Grok", "Movement Fights", ("elon", "musk", "grok"), (), ()),
+    ("Bannon", "Movement Fights", ("bannon",), (), ("war room",)),
+    ("Shapiro / Levin / Neocons", "Movement Fights", ("shapiro", "levin", "neocon", "neocons", "neoconservative", "neoconservatives"), (), ()),
+    ("Vance / Rubio", "Movement Fights", ("vance", "jdvance", "rubio"), (), ()),
+    ("Hegseth", "Movement Fights", ("hegseth",), (), ()),
+    ("RINOs / Uniparty", "Movement Fights", ("rino", "rinos", "uniparty"), (), ("uni party",)),
 
-    # 3. Elections & Institutions
-    ("Midterms / 2028", "Elections & Institutions", ("midterm", "midterms", "turnout", "2028"), (), ()),
-    ("Election Fraud / Mail-in", "Elections & Institutions", ("rigged", "rigging", "mailin", "redistricting", "gerrymander", "gerrymandering"), (), ("stolen election", "election was stolen", "voter fraud", "election fraud", "mail in")),
-    ("Voter ID / SAVE Act", "Elections & Institutions", ("voterid",), (), ("voter id", "save act")),
-    ("SCOTUS / Shutdown", "Elections & Institutions", ("scotus", "alito", "shutdown", "shutdowns", "filibuster", "filibustering", "lameduck", "reconciliation"), (), ("supreme court", "shut down", "lame duck")),
-    ("Impeachment", "Elections & Institutions", ("impeach", "impeached", "impeachment", "impeaching"), (), ()),
-    ("Deep State / FBI / J6", "Elections & Institutions", ("deepstate", "fbi", "j6", "j6ers", "j6er"), (), ("deep state", "jan 6", "january 6")),
-    ("Epstein / Vaccine", "Elections & Institutions", ("epstein", "vax", "vaxx", "vaxxed", "jab", "mrna"), ("vaccin",), ()),
+    # 3. Out-groups: the groups the board fixates on (slurs are counted under neutral labels)
+    ("Jews / \"JQ\"", "Out-Groups", ("jew", "jews", "jewish", "jq", "zog", "kike", "kikes", "joo", "joos"), (), ("jewish question", "synagogue of satan", "chosen people")),
+    ("Israel / AIPAC / Zionists", "Out-Groups", ("israel", "israeli", "israelis", "netanyahu", "bibi", "aipac"), ("zionis",), ()),
+    ("Indians / H-1B", "Out-Groups", ("indian", "indians", "h1b", "h1bs", "jeet", "jeets", "pajeet", "pajeets", "saar", "saars", "poojeet"), (), ("h 1b", "do the needful")),
+    ("Somalis", "Out-Groups", ("somali", "somalis", "somalia", "somalian", "mogadishu"), (), ()),
+    ("Muslims / Islam", "Out-Groups", ("muslim", "muslims", "islam", "islamic", "islamist", "islamists", "mosque", "mosques", "sharia", "muzzie", "muzzies", "muzzy", "mudslime", "mudslimes", "jihad", "jihadist", "jihadists"), (), ()),
+    ("Haitians", "Out-Groups", ("haitian", "haitians", "haiti"), (), ()),
+    ("Illegals / Deportation / ICE", "Out-Groups", ("illegal", "illegals", "asylum", "remigration", "remigrate", "ICE"), ("deport",), ("illegal alien", "illegal aliens")),
+    ("Trans / DEI", "Out-Groups", ("trans", "transgender", "tranny", "trannies", "troon", "troons", "dei"), (), ()),
 
-    # 4. Immigration
-    ("Illegals / Asylum", "Immigration", ("illegal", "illegals", "asylum"), (), ("illegal alien", "illegal aliens")),
-    ("Deportations / Remigration", "Immigration", ("remigration", "remigrate"), ("deport",), ()),
-    ("ICE / Border", "Immigration", ("ice", "border", "borders"), (), ("ice raid", "ice raids", "sanctuary city", "sanctuary cities", "sanctuary state")),
-    ("H1B / Birthright / Somali", "Immigration", ("h1b", "h1bs", "birthright", "somali", "somalis", "somalia", "somalian"), (), ("h 1b", "birthright citizenship")),
-    ("Muslims / Islam / Slang", "Immigration", ("muslim", "muslims", "islam", "islamic", "islamist", "islamists", "mosque", "mosques", "sharia", "muzzie", "muzzies", "muzzy", "mudslime", "mudslimes", "mohammedan", "jihad", "jihadist", "jihadists"), (), ()),
+    # 4. Admin & deep state: the administration's promises and the cases the board waits on
+    ("Epstein Files", "Admin & Deep State", ("epstein",), (), ("client list",)),
+    ("Kash / Bondi / Bongino", "Admin & Deep State", ("kash", "patel", "bondi", "bongino"), (), ()),
+    ("Deep State / J6", "Admin & Deep State", ("deepstate", "j6", "j6ers", "j6er"), (), ("deep state", "jan 6", "january 6")),
+    ("Fauci / Vaccines", "Admin & Deep State", ("fauci", "vax", "vaxx", "vaxxed", "jab", "jabbed", "mrna", "clotshot"), ("vaccin",), ()),
+    ("RFK Jr / MAHA", "Admin & Deep State", ("rfk", "maha", "tylenol", "fluoride"), (), ()),
+    ("USAID / NGOs", "Admin & Deep State", ("usaid", "ngo", "ngos"), (), ()),
+    ("Election Fraud / Mail-in", "Admin & Deep State", ("rigged", "rigging", "mailin"), (), ("stolen election", "election was stolen", "voter fraud", "election fraud", "mail in")),
+    ("Midterms / Redistricting", "Admin & Deep State", ("midterm", "midterms", "redistricting", "gerrymander", "gerrymandering"), (), ()),
+    ("Shutdown / Filibuster", "Admin & Deep State", ("shutdown", "filibuster", "filibustering"), (), ("shut down",)),
 
-    # 5. Foreign Policy
-    ("Israel / Netanyahu", "Foreign Policy", ("israel", "israeli", "israelis", "netanyahu", "bibi"), (), ()),
-    ("AIPAC / Zionist", "Foreign Policy", ("aipac",), ("zionis",), ()),
-    ("Iran", "Foreign Policy", ("iran", "iranian", "iranians"), (), ()),
-    ("China", "Foreign Policy", ("china", "chinese", "ccp"), (), ()),
-    ("Russia", "Foreign Policy", ("russia", "russian", "russians", "putin"), (), ()),
-    ("Ukraine", "Foreign Policy", ("ukraine", "ukrainian", "ukrainians", "zelensky", "zelenskyy"), (), ()),
-    ("Venezuela", "Foreign Policy", ("venezuela", "venezuelan", "venezuelans", "maduro"), (), ()),
+    # 5. The enemy: specific opponents, not "Democrats" in general
+    ("Mamdani", "The Enemy", ("mamdani", "zohran"), (), ()),
+    ("Newsom / Pritzker / Walz", "The Enemy", ("newsom", "newscum", "pritzker", "walz"), (), ()),
+    ("AOC / Squad", "The Enemy", ("aoc", "tlaib", "crockett"), (), ()),
+    ("Schumer / Pelosi / Jeffries", "The Enemy", ("schumer", "pelosi", "jeffries"), (), ()),
+    ("Antifa / No Kings", "The Enemy", ("antifa",), (), ("no kings",)),
+    ("Soros / Globalists", "The Enemy", ("soros", "globalist", "globalists", "globalism", "wef", "davos"), (), ()),
 
-    # 6. Economy, Tech & Mood
-    ("Economy / Jobs / Tariffs", "Economy, Tech & Mood", ("economy", "economic", "recession", "job", "jobs", "unemployment"), ("tariff",), ()),
-    ("Inflation / Housing", "Economy, Tech & Mood", ("inflation", "inflationary", "housing", "mortgage", "mortgages"), (), ("gas price", "gas prices", "price of gas", "interest rate", "interest rates", "rate cut", "home prices")),
-    ("AI / Data Center", "Economy, Tech & Mood", ("ai", "llm", "chatgpt", "openai", "datacenter", "datacenters"), (), ("artificial intelligence", "data center", "data centers")),
-    ("Civil War", "Economy, Tech & Mood", (), (), ("civil war",)),
-    ("Winning / Based", "Economy, Tech & Mood", ("winning", "based"), (), ()),
-    ("Shill / Glowie / Fed", "Economy, Tech & Mood", ("shill", "shills", "shilling", "glowie", "glowies", "glowpost", "glowposting", "fed", "feds", "fedpost", "fedposting"), (), ("glow post", "fed post")),
-    ("Doomer / Cope", "Economy, Tech & Mood", ("doomer", "doomers", "doomerism", "dooming", "blackpill", "blackpilled", "blackpilling", "cope", "coping", "copium", "nothingburger", "nothingburgers"), (), ("black pill", "nothing burger")),
+    # 6. World & money
+    ("Venezuela / Boat Strikes", "World & Money", ("venezuela", "venezuelan", "maduro"), (), ("boat strike", "boat strikes", "drug boat", "drug boats")),
+    ("Iran", "World & Money", ("iran", "iranian", "iranians"), (), ()),
+    ("Russia / Ukraine", "World & Money", ("russia", "russian", "putin", "ukraine", "ukrainian", "zelensky", "zelenskyy"), (), ()),
+    ("China", "World & Money", ("china", "chinese", "ccp"), (), ()),
+    ("Canada / Greenland", "World & Money", ("canada", "canadian", "canadians", "carney", "greenland"), (), ("51st state",)),
+    ("Tariffs", "World & Money", (), ("tariff",), ()),
+    ("Gold / Silver / Crypto", "World & Money", ("gold", "silver", "bitcoin", "btc", "crypto"), (), ()),
+    ("AI / Data Centers", "World & Money", ("ai", "llm", "chatgpt", "openai", "datacenter", "datacenters"), (), ("data center", "data centers")),
+    ("Flock Cameras / Surveillance", "World & Money", ("flock", "palantir", "surveillance"), (), ("digital id",)),
 ]
 
-# Pre-build O(1) word -> [term_name] lookup + stem list + multi-word phrase list for fast scanning
+# Broad catchphrase buckets: scanned so catchphrase trolls (e.g. "GEOTUS" in 90% of comments) are still
+# caught, but not shown in the Pulse.
+GENERIC_TERMS: list[tuple[str, str, tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = [
+    ("Trump / GEOTUS", "_generic", ("trump", "trumps", "geotus"), (), ()),
+    ("MAGA", "_generic", ("maga", "magas"), (), ()),
+    ("Democrats", "_generic", ("dem", "dems", "democrat", "democrats", "democratic"), (), ()),
+    ("Leftists / Commies", "_generic", ("leftist", "leftists", "libtard", "libtards", "commie", "commies", "communist", "communists", "communism"), (), ()),
+]
+GENERIC_TOPIC_NAMES = {t[0] for t in GENERIC_TERMS} | {"Kek / Based", "Winning / 4D Chess", "Pedes / Frens"}
+
+# Word -> [term] lookups (lowercase words, case-sensitive words, stems, phrases), rebuilt by
+# register_narrative_terms() once auto-discovered stories are known.
 _EXACT_WORD_TO_TERMS: dict[str, list[str]] = defaultdict(list)
+_CASE_WORD_TO_TERMS: dict[str, list[str]] = defaultdict(list)
 _STEM_TERMS: list[tuple[str, str]] = []
 _PHRASE_TERMS: list[tuple[str, str]] = []
-for _tname, _, _exacts, _stems, _phrases in NARRATIVE_TERMS:
-    for _w in _exacts:
-        _EXACT_WORD_TO_TERMS[_w].append(_tname)
-    for _st in _stems:
-        _STEM_TERMS.append((_st, _tname))
-    for _ph in _phrases:
-        _PHRASE_TERMS.append((_ph, _tname))
+
+
+def register_narrative_terms(terms: list[tuple[str, str, tuple[str, ...], tuple[str, ...], tuple[str, ...]]]) -> None:
+    _EXACT_WORD_TO_TERMS.clear()
+    _CASE_WORD_TO_TERMS.clear()
+    _STEM_TERMS.clear()
+    _PHRASE_TERMS.clear()
+    for tname, _, exacts, stems, phrases in terms:
+        for w in exacts:
+            (_CASE_WORD_TO_TERMS if w != w.lower() else _EXACT_WORD_TO_TERMS)[w].append(tname)
+        for st in stems:
+            _STEM_TERMS.append((st, tname))
+        for ph in phrases:
+            _PHRASE_TERMS.append((ph, tname))
+
+
+register_narrative_terms(NARRATIVE_TERMS + GENERIC_TERMS)
 
 
 def _guess_timezone(hours_24: list[int], entropy: float, sleep_gap: int) -> tuple[str, int | None, float]:
@@ -201,11 +241,18 @@ def _scan_narrative_text(
     author: str | None = None,
     term_authors: dict[str, Counter[str]] | None = None,
     author_topics: dict[str, Counter[str]] | None = None,
-) -> None:
-    """Fast exact-word + stem + multi-word phrase matcher (avoids false substring hits)."""
-    clean = text.lower().translate(_NON_ALNUM_TRANS)
+) -> set[str]:
+    """Fast exact-word + stem + multi-word phrase matcher (avoids false substring hits).
+    Returns the set of matched term names."""
+    spaced = text.translate(_NON_ALNUM_TRANS)
+    clean = spaced.lower()
     tokens = set(clean.split())
     hits: set[str] = set()
+    if _CASE_WORD_TO_TERMS:
+        for tok in set(spaced.split()):
+            matched = _CASE_WORD_TO_TERMS.get(tok)
+            if matched:
+                hits.update(matched)
     for tok in tokens:
         matched = _EXACT_WORD_TO_TERMS.get(tok)
         if matched:
@@ -226,6 +273,7 @@ def _scan_narrative_text(
                 term_authors[tname][author] += 1
             if author_topics is not None:
                 author_topics[author][tname] += 1
+    return hits
 
 
 def extract_x_handle(link: str | None) -> str | None:
@@ -620,6 +668,20 @@ class ForensicAnalyzer:
         month_mod_cmts_on_sticky: dict[str, Counter[str]] = defaultdict(Counter)
         month_sticky_has_mod: dict[str, set[int]] = defaultdict(set)
 
+        # Auto-discover this archive's news stories from post titles, then scan for them alongside the
+        # curated terms. Stories covered by a curated term (e.g. Massie) are skipped.
+        curated_words = {w.lower() for t in NARRATIVE_TERMS for w in t[2]}
+        self.stories = [
+            st for st in discover_stories(self.posts)
+            if not st["names"] or not all(n.lower() in curated_words for n in st["names"])
+        ]
+        self.pulse_terms = list(NARRATIVE_TERMS) + [
+            (st["label"], "Stories", st["names"], (), st["phrases"]) for st in self.stories
+        ]
+        register_narrative_terms(self.pulse_terms + GENERIC_TERMS)
+        print(f"        {len(self.stories)} auto-discovered stories")
+        term_heads: dict[str, list[tuple[int, int]]] = defaultdict(list)  # top-scoring matching titles
+
         post_authors_set: set[str] = set()
         for p in self.posts.values():
             a = p["author"]
@@ -639,7 +701,13 @@ class ForensicAnalyzer:
             if title:
                 week_text_items[wk] += 1
                 day_text_items[d] += 1
-                _scan_narrative_text(title, wk, d, term_weekly, term_daily, a, term_authors, None)
+                for tn in _scan_narrative_text(title, wk, d, term_weekly, term_daily, a, term_authors, None):
+                    hp = term_heads[tn]
+                    item = (p["peak_score"] or 0, p["id"])
+                    if len(hp) < 6:
+                        heapq.heappush(hp, item)
+                    elif item > hp[0]:
+                        heapq.heapreplace(hp, item)
 
         for r in self.conn.execute(
             """
@@ -937,6 +1005,7 @@ class ForensicAnalyzer:
             "user_replies_to_mod": user_replies_to_mod,
             "day_top_cmts": day_top_cmts,
             "term_weekly": term_weekly,
+            "term_heads": term_heads,
             "term_daily": term_daily,
             "term_authors": term_authors,
             "author_topics": author_topics,
@@ -1250,7 +1319,7 @@ class ForensicAnalyzer:
             a_top_t = cdata["author_topics"].get(a)
             if a_top_t and cmts_n >= 60:
                 tot_corpus_items = max(1, sum(cdata["week_text_items"].values()))
-                GENERIC_TOPICS = {"Trump / GEOTUS", "Democrats", "Winning / Based", "MAGA / America First", "Leftists / Commies"}
+                GENERIC_TOPICS = GENERIC_TOPIC_NAMES
                 best_spec = None
                 for tn, cnt in a_top_t.items():
                     t_share = cnt / cmts_n
@@ -2274,7 +2343,9 @@ class ForensicAnalyzer:
         narrative_rows = []
         wk_totals = [max(1, cdata["week_text_items"].get(wk, 1)) for wk in self.all_weeks]
         day_totals = [max(1, cdata["day_text_items"].get(d, 1)) for d in all_days]
-        for t_name, t_cat, _, _, _ in NARRATIVE_TERMS:
+        story_meta = {st["label"]: st for st in getattr(self, "stories", [])}
+        n_days = len(all_days)
+        for t_name, t_cat, _, _, _ in getattr(self, "pulse_terms", NARRATIVE_TERMS):
             ctr = cdata["term_weekly"].get(t_name, Counter())
             counts = [ctr.get(wk, 0) for wk in self.all_weeks]
             dctr = cdata["term_daily"].get(t_name, Counter())
@@ -2301,10 +2372,35 @@ class ForensicAnalyzer:
                 )
                 if len(top_users) >= 8:
                     break
+            # Surge: share of text over the last 14 days vs the 8 weeks before that.
+            surge = None
+            recent_hits = sum(d_counts[max(0, n_days - 14):])
+            if n_days >= 28:
+                r_items = sum(day_totals[n_days - 14:])
+                b_lo = max(0, n_days - 70)
+                b_hits = sum(d_counts[b_lo:n_days - 14])
+                b_items = max(1, sum(day_totals[b_lo:n_days - 14]))
+                r_rate = recent_hits / max(1, r_items)
+                b_rate = (b_hits + 1) / b_items  # +1 smooths brand-new terms
+                surge = round(r_rate / b_rate, 1)
+            heads = []
+            for sc, pid in sorted(cdata["term_heads"].get(t_name, []), reverse=True):
+                pp = self.posts.get(pid)
+                if pp:
+                    heads.append(
+                        {"id": pid, "uuid": pp["uuid"], "month": pp["month"], "day": pp["day"],
+                         "title": _trunc(pp["title"], 140), "score": sc, "author": pp["author"],
+                         "tier": self.priv_map.get(pp["author"], "regular")}
+                    )
+            sm = story_meta.get(t_name) if t_cat == "Stories" else None
             narrative_rows.append(
                 {
                     "term": t_name,
                     "category": t_cat,
+                    "surge": surge,
+                    "recent_hits": recent_hits,
+                    "headlines": heads,
+                    "matches": (list(sm["phrases"]) + list(sm["names"])) if sm else None,
                     "total": tot_hits,
                     "counts": counts,
                     "rates": rates,

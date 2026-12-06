@@ -162,6 +162,20 @@ export function renderSpanDailyChart(canvasId, days, onSelectDay) {
   };
   const cmtReg = linearRegression(days.map((d) => d.comments));
   const sign = cmtReg.slope >= 0 ? "+" : "";
+  // Score trend: fit only days that have posts (a day without posts has no average score)
+  const scorePts = days.map((d, i) => [i, d.avg_post_score]).filter(([, v]) => v != null && Number.isFinite(Number(v)));
+  let scoreLine = days.map(() => null);
+  let scoreSlope = 0;
+  if (scorePts.length >= 2) {
+    const n = scorePts.length;
+    let sx = 0, sy = 0, sxy = 0, sxx = 0;
+    for (const [x, y] of scorePts) { sx += x; sy += y; sxy += x * y; sxx += x * x; }
+    const den = n * sxx - sx * sx;
+    scoreSlope = den ? (n * sxy - sx * sy) / den : 0;
+    const icpt = (sy - scoreSlope * sx) / n;
+    scoreLine = days.map((_, i) => Number((icpt + scoreSlope * i).toFixed(1)));
+  }
+  const sSign = scoreSlope >= 0 ? "+" : "";
   return renderChart(canvasId, {
     type: "bar",
     data: {
@@ -197,6 +211,17 @@ export function renderSpanDailyChart(canvasId, days, onSelectDay) {
           pointRadius: 0,
           borderWidth: 1.8,
           tension: 0.3,
+          yAxisID: "y1",
+        },
+        {
+          type: "line",
+          label: `Score Trend (${sSign}${scoreSlope.toFixed(2)}/d)`,
+          data: scoreLine,
+          borderColor: "rgba(245, 158, 11, 0.9)",
+          borderDash: [6, 4],
+          borderWidth: 1.8,
+          pointRadius: 0,
+          tension: 0,
           yAxisID: "y1",
         },
         {

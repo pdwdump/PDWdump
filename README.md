@@ -19,7 +19,8 @@ The archive is scraped hourly and sticky flags are only partially observed, so e
 - **Community Health:** Newcomer retention cohorts, voice concentration, most-replied-to users, and two-way conversation pairs.
 - **Threads & Scores:** Score-by-age curves per content type, thread lifespans, the early-comment advantage, and thread depth.
 - **Domains & X Handles:** Link sources ranked by volume and submitter concentration, plus rising and fading sources month over month.
-- **Top Comments / Narrative Pulse:** Most-upvoted comments, top commenters, most-removed users; daily topic volume heatmaps.
+- **Top Comments:** Most-upvoted comments, top commenters, most-removed users.
+- **Narrative Pulse:** *Emerging* (terms surging over the last 14 days vs the prior 8 weeks), *Stories* (auto-discovered each build from bursts of names/phrases in post titles, see `forensics/stories.py`), and curated board-insider themes (slang, movement fights, out-groups, admin & deep state, opponents, world & money) with top headlines per term.
 - **Evidence Drawer:** Slide-over dossier for any user or post.
 
 ## Architecture
@@ -30,6 +31,7 @@ Everything under `docs/` is static and served directly by GitHub Pages:
 build.py                  # Orchestrates analysis and shard generation
 forensics/
   metrics.py              # Author scoring, taxonomy, narratives, vitality
+  stories.py              # Auto-discovered news stories for the Narrative Pulse
   insights.py             # Sticky economy, moderation, campaigns, community, thread dynamics
   shards.py               # Builds indexed monthly SQLite shards
 docs/

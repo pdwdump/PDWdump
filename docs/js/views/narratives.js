@@ -4,17 +4,28 @@ import { authorHtml, esc, fmtInt } from "../api.js";
 import { renderChart } from "../charts.js";
 
 const CAT_COLORS = {
-  "Politics & Factions": "245, 158, 11",    // amber
-  "Opponents & Culture": "251, 113, 133",   // rose
-  "Elections & Institutions": "167, 139, 250", // violet
-  "Immigration": "244, 63, 94",             // crimson
-  "Foreign Policy": "34, 211, 238",         // cyan
-  "Economy, Tech & Mood": "52, 211, 153",   // emerald
+  Emerging: "251, 146, 60", // orange
+  Stories: "34, 211, 238", // cyan
+  "Board Talk": "245, 158, 11", // amber
+  "Movement Fights": "167, 139, 250", // violet
+  "Out-Groups": "244, 63, 94", // crimson
+  "Admin & Deep State": "52, 211, 153", // emerald
+  "The Enemy": "251, 113, 133", // rose
+  "World & Money": "96, 165, 250", // blue
 };
+const SURGE_MIN = 2;
+const SURGE_MIN_HITS = 25;
+const isEmerging = (t) => (t.surge || 0) >= SURGE_MIN && (t.recent_hits || 0) >= SURGE_MIN_HITS;
+const surgeHtml = (t) =>
+  t.surge == null || !t.recent_hits
+    ? `<span class="muted">—</span>`
+    : t.surge >= SURGE_MIN
+      ? `<b style="color:var(--orange)">${t.surge}×</b>`
+      : `<span class="muted">${t.surge}×</span>`;
 
 export function createNarrativesView(ctx, nav) {
   const state = {
-    category: "All",
+    category: "Emerging",
     mode: "rates", // rates (per 10k) | counts (raw mentions)
     query: "",
     selectedTerm: null, // null => show Category Aggregate Sum!
@@ -26,7 +37,8 @@ export function createNarrativesView(ctx, nav) {
   }
   function getCategories() {
     const terms = getNar().terms || [];
-    return ["All", ...Array.from(new Set(terms.map((t) => t.category)))];
+    const cats = Array.from(new Set(terms.map((t) => t.category))).filter((c) => c !== "Stories");
+    return ["Emerging", ...(terms.some((t) => t.category === "Stories") ? ["Stories"] : []), ...cats, "All"];
   }
 
   function getSubtabs() {
@@ -63,7 +75,7 @@ export function createNarrativesView(ctx, nav) {
     for (let i = 1; i < nD; i++) if (day_rates[i] > day_rates[peakIdx]) peakIdx = i;
     return {
       term: label,
-      category: state.category === "All" ? "Politics & Factions" : state.category,
+      category: state.category === "All" ? "Board Talk" : state.category,
       isAggregate: true,
       termCount: catTerms.length,
       total,
@@ -149,18 +161,25 @@ export function createNarrativesView(ctx, nav) {
     const terms = nar.terms || [];
     const categories = getCategories();
     const q = state.query.trim().toLowerCase();
-    const filtered = terms.filter(
-      (t) => (state.category === "All" || t.category === state.category) && (!q || t.term.toLowerCase().includes(q) || t.category.toLowerCase().includes(q))
+    const inCat = (t) =>
+      state.category === "All" || (state.category === "Emerging" ? isEmerging(t) : t.category === state.category);
+    let filtered = terms.filter(
+      (t) => inCat(t) && (!q || t.term.toLowerCase().includes(q) || t.category.toLowerCase().includes(q))
     );
+    if (state.category === "Emerging") filtered = filtered.slice().sort((a, b) => (b.surge || 0) - (a.surge || 0));
+    // Emerging and Stories are lists of unrelated topics: open the first one rather than a meaningless sum.
+    const listCat = state.category === "Emerging" || state.category === "Stories";
     const activeTerm = state.selectedTerm
       ? filtered.find((t) => t.term === state.selectedTerm) || terms.find((t) => t.term === state.selectedTerm)
-      : buildCategoryAggregate(filtered, state.category === "All" ? "All Tracked Terms (Sum)" : `${state.category} — Category Sum`);
+      : listCat
+        ? filtered[0] || null
+        : buildCategoryAggregate(filtered, state.category === "All" ? "All Tracked Terms (Sum)" : `${state.category} — Category Sum`);
 
     el.innerHTML = `
       <div class="view-header">
         <div>
-          <h1 class="view-title">Narrative &amp; Sentiment Pulse</h1>
-          <div class="view-sub">Weekly frequency of fuzzy-matched political focus terms, emotional phrases, and community meta-language across all post titles &amp; comments.</div>
+          <h1 class="view-title">Narrative Pulse</h1>
+          <div class="view-sub"><b>Emerging</b>: what's surging in the last 14 days vs the 8 weeks before. <b>Stories</b>: specific stories found automatically from bursts in post titles, rebuilt every data update. The rest are tracked themes: the board's own slang, its factional fights, and the groups and figures it fixates on. Counted across all post titles &amp; comments.</div>
         </div>
         <div class="seg-bar" id="narModeBar">
           <button class="seg-btn ${state.mode === "rates" ? "active" : ""}" data-m="rates">Rate per 10k items</button>
@@ -178,7 +197,8 @@ export function createNarrativesView(ctx, nav) {
                     ${esc(activeTerm.term)}
                     ${activeTerm.isAggregate ? `<span class="sig-pill sig-power" style="margin-left:6px">Category Sum · ${activeTerm.termCount} terms</span>` : `<span class="pill pill-regular" style="margin-left:6px">${esc(activeTerm.category)}</span>`}
                   </div>
-                  <div class="card-sub mono">${fmtInt(activeTerm.total)} total mentions · peak week ${esc(activeTerm.peak_week)} (${activeTerm.peak_rate} / 10k)</div>
+                  <div class="card-sub mono">${fmtInt(activeTerm.total)} total mentions · peak ${esc(activeTerm.peak_day || activeTerm.peak_week)} (${activeTerm.peak_rate} / 10k)${!activeTerm.isAggregate && activeTerm.surge != null ? ` · last 14d ${fmtInt(activeTerm.recent_hits)} mentions, ${activeTerm.surge}× its prior rate` : ""}</div>
+                  ${activeTerm.matches ? `<div class="card-sub">Matches: ${activeTerm.matches.map((m) => `<code>${esc(m)}</code>`).join(" ")}</div>` : ""}
                 </div>
                 <div style="display:flex;align-items:center;gap:8px">
                   ${!activeTerm.isAggregate ? `<button class="btn btn-sm" id="narBackToSum">← Category Sum</button>` : ""}
@@ -186,6 +206,25 @@ export function createNarrativesView(ctx, nav) {
                 </div>
               </div>
               <div class="chart-box-sm"><canvas id="narTermChart"></canvas></div>
+              ${
+                !activeTerm.isAggregate && activeTerm.headlines && activeTerm.headlines.length
+                  ? `<div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border)">
+                      <div class="kpi-label" style="margin-bottom:6px">Top Headlines</div>
+                      <table class="data"><tbody>
+                        ${activeTerm.headlines
+                          .map(
+                            (h) => `<tr class="clickable" data-post-id="${h.id}" data-post-uuid="${esc(h.uuid)}" data-post-month="${esc(h.month)}">
+                              <td class="mono muted" style="white-space:nowrap">${esc(h.day)}</td>
+                              <td>${esc(h.title)}</td>
+                              <td>${authorHtml(h.author, h.tier)}</td>
+                              <td class="num mono">${fmtInt(h.score)}</td>
+                            </tr>`
+                          )
+                          .join("")}
+                      </tbody></table>
+                    </div>`
+                  : ""
+              }
               ${
                 !activeTerm.isAggregate && activeTerm.top_users && activeTerm.top_users.length
                   ? `<div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border)">
@@ -224,6 +263,7 @@ export function createNarrativesView(ctx, nav) {
               <tr>
                 <th class="term-col">Term / Phrase</th>
                 <th style="text-align:right;padding-right:8px">Total</th>
+                <th style="text-align:right;padding-right:8px" title="Last 14 days vs the 8 weeks before">Surge</th>
                 ${nar.week_starts
                   .map((d, i) => (ctx.weekInSpan(d) ? `<th title="${nar.weeks[i]} (${d})">${i % 2 === 0 ? d.slice(5) : ""}</th>` : ""))
                   .join("")}
@@ -245,6 +285,7 @@ export function createNarrativesView(ctx, nav) {
                   return `<tr class="nar-row ${isSel ? "selected" : ""}" data-term="${esc(t.term)}">
                     <td class="term-name">${esc(t.term)}</td>
                     <td class="num muted" style="padding-right:8px">${fmtInt(t.total)}</td>
+                    <td class="num" style="padding-right:8px">${surgeHtml(t)}</td>
                     ${activeIndices
                       .map((i) => {
                         const r = rateVals[i];

@@ -71,7 +71,7 @@ export function createOverviewView(ctx, nav) {
         <div class="card-head">
           <div>
             <div class="card-title">Daily Comments, Post Score, Removals &amp; Nukes (${from} → ${to})</div>
-            <div class="card-sub">Includes OLS linear trendline + daily removals/nukes overlay. Amber bars mark Election Week (Nov 2–6). Click any day bar to open its dossier.</div>
+            <div class="card-sub">Dashed lines are linear trends for comments (white) and avg post score (amber), plus daily removals/nukes overlay. Amber bars mark Election Week (Nov 2–6). Click any day bar to open its dossier.</div>
           </div>
           <div style="display:flex;gap:6px">
             <button class="btn btn-sm" id="ovGoVitalityBtn">Macro Trends →</button>
