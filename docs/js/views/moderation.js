@@ -1,6 +1,6 @@
 // Moderation: removal mix over time, who gets removed for replying to whom, nuke events, most-removed threads, account age.
 
-import { authorHtml, endStateBadge, esc, fmtInt } from "../api.js";
+import { authorHtml, endStateBadge, esc, fmtInt, privPill } from "../api.js";
 import { chartOpts, renderChart } from "../charts.js";
 import { bindSeg, callout, fmtHours, header, kpi, mountSortableTable, segBar, subtabbed } from "./_ui.js";
 
@@ -57,7 +57,49 @@ export function createModerationView(ctx, nav) {
       <div class="kpi-label" style="margin-bottom:6px">Weekly removals by type (bars) and overall removal rate (line)</div>
       <div class="chart-box"><canvas id="mdTrendChart"></canvas></div>
       <div class="muted" style="font-size:11.5px;margin-top:8px">The final week is partial. "Pending" removal states are folded into their type.</div>
+      <div class="grid-2" style="margin-top:14px;align-items:start;grid-template-columns:2fr 1fr">
+        <div>
+          <div class="kpi-label" style="margin-bottom:6px">Week by week</div>
+          <div id="mdWeeks"></div>
+        </div>
+        <div>
+          <div class="kpi-label" style="margin-bottom:6px">Removal states as recorded</div>
+          <div id="mdSources"></div>
+        </div>
+      </div>
     `;
+    const remRate = (x) => (100 * (x.filter + x.mod + x.nuke)) / Math.max(1, x.comments);
+    mountSortableTable(body.querySelector("#mdWeeks"), {
+      cols: [
+        { key: "week", label: "Week", render: (x) => `<span class="mono">${x.week}</span>` },
+        { key: "comments", label: "Comments", num: true, render: (x) => fmtInt(x.comments) },
+        { key: "filter", label: "Auto-filtered", num: true, render: (x) => fmtInt(x.filter) },
+        { key: "mod", label: "Mod-removed", num: true, render: (x) => fmtInt(x.mod) },
+        { key: "nuke", label: "Nuked", num: true, render: (x) => fmtInt(x.nuke) },
+        { key: "deleted", label: "Self-deleted", num: true, render: (x) => fmtInt(x.deleted) },
+        { key: "rate", label: "Removal rate", num: true, sort: remRate, render: (x) => `<b style="color:var(--rose)">${remRate(x).toFixed(2)}%</b>` },
+      ],
+      rows: [...w].reverse(),
+      sortKey: "week",
+      pageSize: 16,
+    });
+    const SRC_LBL = {
+      communityFilter: "Auto-filtered", communityFilterPending: "Auto-filter (pending)", nuke: "Nuked (user banned)",
+      nukePending: "Nuke (pending)", moderator: "Removed by a moderator", moderatorPending: "Moderator (pending)",
+      deleted: "Removed + deleted", spamFilterPending: "Spam filter (pending)",
+    };
+    const srcRows = Object.entries(D.removal_sources || {}).map(([k, n]) => ({ k, n }));
+    const srcTot = Math.max(1, srcRows.reduce((s, r) => s + r.n, 0));
+    mountSortableTable(body.querySelector("#mdSources"), {
+      cols: [
+        { key: "k", label: "State", render: (r) => `${SRC_LBL[r.k] || r.k}<div class="mono muted" style="font-size:10.5px">${r.k}</div>` },
+        { key: "n", label: "Comments", num: true, render: (r) => fmtInt(r.n) },
+        { key: "pct", label: "Share", num: true, sort: (r) => r.n, render: (r) => `${((100 * r.n) / srcTot).toFixed(1)}%` },
+      ],
+      rows: srcRows,
+      sortKey: "n",
+      pageSize: 12,
+    });
     const o = chartOpts();
     o.scales.x.stacked = true;
     o.scales.y.stacked = true;
@@ -196,7 +238,33 @@ export function createModerationView(ctx, nav) {
         true
       )}
       <div class="chart-box-sm"><canvas id="mdAgeChart"></canvas></div>
+      <div class="grid-2" style="margin-top:14px;align-items:start;grid-template-columns:1fr 2fr">
+        <div>
+          <div class="kpi-label" style="margin-bottom:6px">By account age</div>
+          <div class="table-wrap"><table class="data">
+            <thead><tr><th>Account age</th><th class="num">Comments</th><th class="num">Removed</th><th class="num">Rate</th></tr></thead>
+            <tbody>${rows.map((r) => `<tr><td>${r.cohort}</td><td class="num">${fmtInt(r.total)}</td><td class="num">${fmtInt(r.removed)}</td><td class="num"><b style="color:var(--rose)">${r.rate}%</b></td></tr>`).join("")}</tbody>
+          </table></div>
+        </div>
+        <div>
+          <div class="kpi-label" style="margin-bottom:6px">By user type (every profiled user, all comments)</div>
+          <div id="mdTierTable"></div>
+        </div>
+      </div>
     `;
+    mountSortableTable(body.querySelector("#mdTierTable"), {
+      cols: [
+        { key: "tier", label: "Type", render: (r) => privPill(r.tier) },
+        { key: "accounts", label: "Accounts", num: true, render: (r) => fmtInt(r.accounts) },
+        { key: "comments", label: "Comments", num: true, render: (r) => fmtInt(r.comments) },
+        { key: "removed", label: "Removed", num: true, render: (r) => fmtInt(r.removed) },
+        { key: "nuked", label: "Nuked", num: true, render: (r) => fmtInt(r.nuked) },
+        { key: "rate", label: "Removal rate", num: true, render: (r) => `<b style="color:var(--rose)">${r.rate}%</b>` },
+      ],
+      rows: D.by_tier || [],
+      sortKey: "rate",
+      pageSize: 14,
+    });
     const o = chartOpts();
     o.plugins.legend.display = false;
     o.scales.y.ticks.callback = (v) => `${v}%`;

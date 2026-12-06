@@ -20,6 +20,8 @@ const TYPES = [
   ["Video Platforms", "Video", "#fb923c"],
 ];
 
+const TYPE_LBL = { all: "All threads", sticky: "Stickied posts" };
+
 export function createDynamicsView(ctx, nav) {
   const st = subtabbed(TABS, "curves");
 
@@ -66,6 +68,27 @@ export function createDynamicsView(ctx, nav) {
         </div>
       </div>
       <div class="muted" style="font-size:11.5px;margin-top:8px">Posts are first seen ~30 min after creation and re-sampled hourly, so the 1h point is approximate. Most posts stop being tracked after ~24h.</div>
+      <div class="kpi-label" style="margin:14px 0 6px">Median score (and top 10%) at each age, by content type</div>
+      <div class="table-wrap"><table class="data">
+        <thead><tr><th>Type</th><th class="num">Posts</th>${D.ages.map((h) => `<th class="num">${h}h</th>`).join("")}</tr></thead>
+        <tbody>${TYPES.filter(([k]) => D.score_curves[k]?.length)
+          .map(([k, lbl, col]) => {
+            const m = Object.fromEntries(D.score_curves[k].map((c) => [c.h, c]));
+            const n = Math.max(...D.score_curves[k].map((c) => c.n));
+            return `<tr><td><span style="color:${col}">●</span> ${lbl}</td><td class="num">${fmtInt(n)}</td>${D.ages
+              .map((h) => (m[h] ? `<td class="num">${fmtInt(m[h].med)}<div class="mono muted" style="font-size:10.5px">${fmtInt(m[h].p90)}</div></td>` : `<td class="num muted">—</td>`))
+              .join("")}</tr>`;
+          })
+          .join("")}
+          <tr><td class="muted">% of final score reached</td><td></td>${D.ages
+            .map((h) => {
+              const f = D.score_frac.find((x) => x.h === h);
+              return `<td class="num muted">${f ? f.med_pct + "%" : "—"}</td>`;
+            })
+            .join("")}</tr>
+        </tbody>
+      </table></div>
+      <div class="muted" style="font-size:11.5px;margin-top:6px">Each cell: median score, with the 90th percentile underneath.</div>
     `;
     const o = chartOpts();
     o.scales.y.type = "logarithmic";
@@ -135,6 +158,20 @@ export function createDynamicsView(ctx, nav) {
       )}
       <div class="chart-box-sm"><canvas id="dyEarlyChart"></canvas></div>
       <div class="muted" style="font-size:11.5px;margin-top:8px">Final comment scores; removed and deleted comments excluded. Medians are ${e.map((x) => x.med).join(" / ")} (scores are small integers, so the mean shows the gradient better).</div>
+      <div class="table-wrap" style="margin-top:12px"><table class="data">
+        <thead><tr><th>Arrival position</th><th class="num">Comments</th><th class="num">Mean score</th><th class="num">Median</th><th class="num">vs #26+</th></tr></thead>
+        <tbody>${e
+          .map((x) => `<tr><td>#${x.rank}</td><td class="num">${fmtInt(x.n)}</td><td class="num"><b>${x.mean.toFixed(2)}</b></td><td class="num">${x.med}</td><td class="num" style="color:var(--amber)">${(x.mean / Math.max(0.01, last)).toFixed(2)}×</td></tr>`)
+          .join("")}</tbody>
+      </table></div>
+      <div class="kpi-label" style="margin:14px 0 6px">How fast the first comment arrives, by content type</div>
+      <div class="table-wrap"><table class="data">
+        <thead><tr><th>Type</th><th class="num">Threads</th><th class="num">Median</th><th class="num">Slowest quarter</th></tr></thead>
+        <tbody>${Object.entries(D.ttfc_min)
+          .sort((a, b) => a[1].med - b[1].med)
+          .map(([k, v]) => `<tr><td>${TYPE_LBL[k] || k}</td><td class="num">${fmtInt(v.n)}</td><td class="num"><b>${v.med.toFixed(1)} min</b></td><td class="num">${v.p75.toFixed(1)} min</td></tr>`)
+          .join("")}</tbody>
+      </table></div>
     `;
     const o = chartOpts();
     o.plugins.legend.display = false;
@@ -154,8 +191,18 @@ export function createDynamicsView(ctx, nav) {
         ${kpi("Top-level comments answered", `${D.toplevel_reply_rate}%`, "received at least one reply")}
         ${kpi("Deeper than 5 levels", `${D.depth.filter((x) => x.d > 5).reduce((s, x) => s + x.pct, 0).toFixed(1)}%`, "of all comments")}
       </div>
-      <div class="kpi-label" style="margin-bottom:6px">Comments by nesting depth (1 = top-level)</div>
-      <div class="chart-box-sm"><canvas id="dyDepthChart"></canvas></div>
+      <div class="grid-2" style="align-items:start;grid-template-columns:2fr 1fr">
+        <div>
+          <div class="kpi-label" style="margin-bottom:6px">Comments by nesting depth (1 = top-level)</div>
+          <div class="chart-box-sm"><canvas id="dyDepthChart"></canvas></div>
+        </div>
+        <div class="table-wrap"><table class="data">
+          <thead><tr><th>Depth</th><th class="num">Comments</th><th class="num">Share</th><th class="num">At or deeper</th></tr></thead>
+          <tbody>${D.depth
+            .map((x, i) => `<tr><td>${x.d >= 12 ? "12+" : x.d === 1 ? "1 (top-level)" : x.d}</td><td class="num">${fmtInt(x.n)}</td><td class="num">${x.pct}%</td><td class="num muted">${D.depth.slice(i).reduce((s, y) => s + y.pct, 0).toFixed(1)}%</td></tr>`)
+            .join("")}</tbody>
+        </table></div>
+      </div>
     `;
     const o = chartOpts();
     o.plugins.legend.display = false;

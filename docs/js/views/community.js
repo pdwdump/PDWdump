@@ -43,7 +43,7 @@ export function createCommunityView(ctx, nav) {
     });
     const body = el.querySelector("#cmBody");
     if (tab === "retention") renderRetention(body, D);
-    else if (tab === "concentration") renderConcentration(body, conc);
+    else if (tab === "concentration") renderConcentration(body, conc, D);
     else if (tab === "replied") renderReplied(body, D);
     else renderPairs(body, D);
   }
@@ -71,11 +71,45 @@ export function createCommunityView(ctx, nav) {
     `;
   }
 
-  function renderConcentration(body, conc) {
+  function renderConcentration(body, conc, D) {
     body.innerHTML = `
       ${callout(`How concentrated is the conversation? Each week, users are ranked by posts + comments. Lines show the share of all activity produced by the top 1% and top 10%; bars count how many users it takes to produce half of everything.`)}
       <div class="chart-box"><canvas id="cmConcChart"></canvas></div>
+      <div class="grid-2" style="margin-top:14px;align-items:start">
+        <div>
+          <div class="kpi-label" style="margin-bottom:6px">Week by week</div>
+          <div id="cmConcWeeks"></div>
+        </div>
+        <div>
+          <div class="kpi-label" style="margin-bottom:6px">The loudest accounts: share of all posts + comments in the archive</div>
+          <div id="cmTopVoices"></div>
+        </div>
+      </div>
     `;
+    mountSortableTable(body.querySelector("#cmConcWeeks"), {
+      cols: [
+        { key: "week", label: "Week", render: (x) => `<span class="mono">${x.week}</span>` },
+        { key: "authors", label: "Active users", num: true, render: (x) => fmtInt(x.authors) },
+        { key: "top1_pct", label: "Top 1% share", num: true, render: (x) => `${x.top1_pct}%` },
+        { key: "top10_pct", label: "Top 10% share", num: true, render: (x) => `${x.top10_pct}%` },
+        { key: "top50_share_users", label: "Users making half", num: true, render: (x) => fmtInt(x.top50_share_users) },
+      ],
+      rows: [...conc].reverse(),
+      sortKey: "week",
+      pageSize: 16,
+    });
+    mountSortableTable(body.querySelector("#cmTopVoices"), {
+      cols: [
+        { key: "author", label: "User", render: (r) => authorHtml(r.author, r.tier) },
+        { key: "share", label: "Share", num: true, render: (r) => `<b>${r.share}%</b>` },
+        { key: "comments", label: "Comments", num: true, render: (r) => fmtInt(r.comments) },
+        { key: "posts", label: "Posts", num: true, render: (r) => fmtInt(r.posts) },
+        { key: "active_days", label: "Active days", num: true, render: (r) => fmtInt(r.active_days) },
+      ],
+      rows: D.top_voices || [],
+      sortKey: "share",
+      pageSize: 16,
+    });
     const o = chartOpts();
     o.scales.y.ticks.callback = (v) => `${v}%`;
     o.scales.y1 = { position: "right", grid: { drawOnChartArea: false }, ticks: { color: "#79879e", font: { family: "'IBM Plex Mono', monospace", size: 10 } } };

@@ -197,11 +197,22 @@ def register_narrative_terms(terms: list[tuple[str, str, tuple[str, ...], tuple[
     _PHRASE_TERMS.clear()
     for tname, _, exacts, stems, phrases in terms:
         for w in exacts:
-            (_CASE_WORD_TO_TERMS if w != w.lower() else _EXACT_WORD_TO_TERMS)[w].append(tname)
+            parts = w.translate(_NON_ALNUM_TRANS).split()
+            if len(parts) > 1:
+                # Text is split on punctuation before matching, so "AR-15" arrives as "ar 15":
+                # match such words as phrases (plus a plural: "AR-15s").
+                ph = " ".join(parts).lower()
+                _PHRASE_TERMS.append((ph, tname))
+                if ph[-1].isdigit():
+                    _PHRASE_TERMS.append((ph + "s", tname))
+            elif w != w.lower():
+                _CASE_WORD_TO_TERMS[w].append(tname)
+            else:
+                _EXACT_WORD_TO_TERMS[w].append(tname)
         for st in stems:
             _STEM_TERMS.append((st, tname))
         for ph in phrases:
-            _PHRASE_TERMS.append((ph, tname))
+            _PHRASE_TERMS.append((" ".join(ph.translate(_NON_ALNUM_TRANS).split()).lower(), tname))
 
 
 register_narrative_terms(NARRATIVE_TERMS + GENERIC_TERMS)
@@ -1474,7 +1485,9 @@ class ForensicAnalyzer:
             # --- Rise & Fall (Burner / Consequential Churn) Score & Recency Impact ---
             burner_score = 0
             burner_reasons: list[str] = []
-            if end_state in ("banned", "muzzled", "silent") and total_actions >= 60:
+            # A burner is a short-lived burst: accounts active for months (e.g. since the archive began)
+            # that later stop or get banned are walkaways/bans, not burners.
+            if end_state in ("banned", "muzzled", "silent") and total_actions >= 60 and lifespan_days <= 60:
                 if actions_per_day >= 20:
                     burner_score += 38
                     burner_reasons.append(f"high intensity ({actions_per_day}/day, {total_actions:,} actions)")

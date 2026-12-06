@@ -73,7 +73,26 @@ export function createStickyView(ctx, nav) {
         `<b>Caveat: sticky labels are incomplete.</b> Of ${fmtInt(t.labeled_of_300.posts_300)} posts that reached 300+ points, only ${t.labeled_of_300.pct}% were ever observed with the sticky flag. The scraper sees each post roughly hourly, starting ~30 min after posting, so short or early stickies are missed. Every sticky count on this site is therefore a <b>lower bound</b>, and times are accurate only to about ±1 hour.`,
         true
       )}
+      <div class="grid-2" style="margin-top:12px;align-items:start">
+        <div>
+          <div class="kpi-label" style="margin-bottom:6px">Made by the sticky: small at first sighting, stickied within 3h</div>
+          <div id="stMadeBy"></div>
+        </div>
+        <div>
+          <div class="kpi-label" style="margin-bottom:6px">Made it without one: small at first sighting, never observed stickied</div>
+          <div id="stOrganic"></div>
+        </div>
+      </div>
     `;
+    const exCols = (withSticky) => [
+      { key: "day", label: "Day", render: (x) => `<span class="mono muted">${x.day.slice(5)}</span>` },
+      { key: "title", label: "Post", sort: false, render: (x) => `${postCell(x)}<div style="font-size:11px">${authorHtml(x.author, x.tier)}</div>` },
+      { key: "early", label: "First seen", num: true, title: "score when the scraper first saw it", render: (x) => fmtInt(x.early) },
+      ...(withSticky ? [{ key: "sticky_h", label: "Stickied at", num: true, render: (x) => fmtHours(x.sticky_h) }] : []),
+      { key: "peak_score", label: "Peak", num: true, render: (x) => `<b style="color:var(--amber)">${fmtInt(x.peak_score)}</b>` },
+    ];
+    mountSortableTable(body.querySelector("#stMadeBy"), { cols: exCols(true), rows: v.made_by_sticky || [], sortKey: "peak_score", pageSize: 15 });
+    mountSortableTable(body.querySelector("#stOrganic"), { cols: exCols(false), rows: v.organic || [], sortKey: "peak_score", pageSize: 15 });
     const ages = v.curves.stickied.map((c) => c.h);
     const ser = (g, k) => v.curves[g].map((c) => c[k]);
     const o = chartOpts();
@@ -243,7 +262,44 @@ export function createStickyView(ctx, nav) {
       <div class="kpi-label" style="margin-bottom:6px">Weekly share of stickies going to modpets, and to the week's single top account</div>
       <div class="chart-box"><canvas id="stConcChart"></canvas></div>
       <div class="muted" style="font-size:11.5px;margin-top:8px">Weeks run Monday–Sunday UTC and are grouped by first sticky sighting. HHI (0–1, higher = more concentrated) is shown in the tooltip.</div>
+      <div class="grid-2" style="margin-top:14px;align-items:start">
+        <div>
+          <div class="kpi-label" style="margin-bottom:6px">Week by week</div>
+          <div id="stConcWeeks"></div>
+        </div>
+        <div>
+          <div class="kpi-label" style="margin-bottom:6px">Biggest sticky receivers (share of all observed stickies)</div>
+          <div id="stConcTop"></div>
+        </div>
+      </div>
     `;
+    mountSortableTable(body.querySelector("#stConcWeeks"), {
+      cols: [
+        { key: "week", label: "Week", render: (x) => `<span class="mono">${x.week}</span>` },
+        { key: "stickies", label: "Stickies", num: true, render: (x) => fmtInt(x.stickies) },
+        { key: "authors", label: "Accounts", num: true, render: (x) => fmtInt(x.authors) },
+        { key: "top_author", label: "Top account", render: (x) => authorHtml(x.top_author, "") },
+        { key: "top_share", label: "Top share", num: true, render: (x) => `${x.top_share}%` },
+        { key: "modpet_share", label: "Modpets", num: true, render: (x) => `<span style="color:var(--violet)">${x.modpet_share}%</span>` },
+        { key: "hhi", label: "HHI", num: true, render: (x) => x.hhi },
+      ],
+      rows: [...w].reverse(),
+      sortKey: "week",
+      pageSize: 16,
+    });
+    const totSt = Math.max(1, w.reduce((s, x) => s + x.stickies, 0));
+    mountSortableTable(body.querySelector("#stConcTop"), {
+      cols: [
+        { key: "author", label: "User", render: (r) => authorHtml(r.author, r.tier, r) },
+        { key: "stickies", label: "Stickies", num: true, render: (r) => `<span style="color:var(--amber);font-weight:600">${fmtInt(r.stickies)}</span>` },
+        { key: "share", label: "Share", num: true, sort: (r) => r.stickies, render: (r) => `${((100 * r.stickies) / totSt).toFixed(1)}%` },
+        { key: "sticky_pct", label: "Of own posts", num: true, render: (r) => `${r.sticky_pct}%` },
+        { key: "rate_x_site", label: "× site", num: true, render: (r) => `${r.rate_x_site}×` },
+      ],
+      rows: D.ledger || [],
+      sortKey: "stickies",
+      pageSize: 16,
+    });
     const o = chartOpts();
     o.scales.y.ticks.callback = (v) => `${v}%`;
     o.plugins.tooltip.callbacks = {

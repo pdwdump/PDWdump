@@ -238,6 +238,8 @@ class InsightBuilder:
 
         # Score reached by early-small posts: how many ever hit 300?
         hit300 = Counter()
+        made_by: list[tuple] = []  # small at first sighting, stickied within 3h
+        organic: list[tuple] = []  # small at first sighting, never stickied, still went big
         for pid in self.post_score_at:
             sa = self.post_score_at[pid]
             early = sa.get(0)
@@ -247,6 +249,19 @@ class InsightBuilder:
             g = "stickied" if (st_age is not None and st_age <= 3.0) else ("never" if st_age is None else None)
             if g and posts[pid]["peak_score"] >= 300:
                 hit300[g] += 1
+            if g == "stickied":
+                made_by.append((posts[pid]["peak_score"], pid, early, st_age))
+            elif g == "never" and posts[pid]["peak_score"] >= 150:
+                organic.append((posts[pid]["peak_score"], pid, early, None))
+
+        def ex_rows(lst):
+            out = []
+            for peak, pid, early, st_age in sorted(lst, reverse=True)[:40]:
+                row = self._post_mini(posts[pid])
+                row["early"] = early
+                row["sticky_h"] = round(st_age, 1) if st_age is not None else None
+                out.append(row)
+            return out
 
         # 2. Time from posting to first observed sticky (hourly resolution!)
         ttl_bins = [("<1h", 0, 1), ("1–2h", 1, 2), ("2–3h", 2, 3), ("3–6h", 3, 6), ("6–12h", 6, 12), ("12h+", 12, 10**6)]
@@ -422,6 +437,8 @@ class InsightBuilder:
                 "med12_never": med12_n,
                 "multiplier": round(med12_s / med12_n, 1) if med12_s and med12_n else None,
                 "hit300": {g: {"n": hit300[g], "pct": _pct(hit300[g], n_groups[g])} for g in ("stickied", "never")},
+                "made_by_sticky": ex_rows(made_by),
+                "organic": ex_rows(organic),
             },
             "timing": {
                 "ttl_hist": [{"label": lbl, "n": ttl_hist[lbl]} for lbl, _, _ in ttl_bins],

@@ -396,6 +396,30 @@ def main() -> None:
     exports = analyzer.build_exports(cdata, shard_meta)
     exports["core"]["source_db_bytes"] = src_size
     insights["moderation"]["removal_by_age"] = exports["ops"].get("removal_by_age")
+    # Removal rate by user type (primary tier), from the author profiles
+    tier_rem: dict[str, list[int]] = {}
+    for a in authors:
+        tr = tier_rem.setdefault(a.get("tier", "regular"), [0, 0, 0, 0])
+        tr[0] += 1
+        tr[1] += a.get("comments", 0)
+        tr[2] += a.get("removed", 0)
+        tr[3] += a.get("nuked", 0)
+    insights["moderation"]["by_tier"] = sorted(
+        (
+            {"tier": t, "accounts": v[0], "comments": v[1], "removed": v[2], "nuked": v[3],
+             "rate": round(100 * v[2] / v[1], 2) if v[1] else 0.0}
+            for t, v in tier_rem.items()
+        ),
+        key=lambda r: -r["rate"],
+    )
+    # Who produces the most activity overall (posts + comments), for Community > Voice Concentration
+    tot_act = max(1, sum(a.get("posts", 0) + a.get("comments", 0) for a in authors))
+    insights["community"]["top_voices"] = [
+        {"author": a["author"], "tier": a.get("tier", "regular"), "posts": a.get("posts", 0),
+         "comments": a.get("comments", 0), "active_days": a.get("active_days", 0),
+         "share": round(100 * (a.get("posts", 0) + a.get("comments", 0)) / tot_act, 2)}
+        for a in sorted(authors, key=lambda a: -(a.get("posts", 0) + a.get("comments", 0)))[:40]
+    ]
     insights["moderation"]["removal_sources"] = exports["ops"].get("removal_sources")
     exports["domains"]["trends"] = insights.pop("source_trends")
     st, cp = insights["sticky"], insights["campaigns"]
