@@ -1,4 +1,4 @@
-// Narrative & Sentiment Pulse: Weekly Fuzzy-Matched Word & Two-Word Phrase Heatmap
+// Narrative Pulse: Emerging (windowed surge), auto-discovered Stories timeline, and tracked-theme heatmaps
 
 import { authorHtml, esc, fmtInt } from "../api.js";
 import { renderChart } from "../charts.js";
@@ -6,26 +6,25 @@ import { renderChart } from "../charts.js";
 const CAT_COLORS = {
   Emerging: "251, 146, 60", // orange
   Stories: "34, 211, 238", // cyan
-  "Board Talk": "245, 158, 11", // amber
-  "Movement Fights": "167, 139, 250", // violet
-  "Out-Groups": "244, 63, 94", // crimson
-  "Admin & Deep State": "52, 211, 153", // emerald
-  "The Enemy": "251, 113, 133", // rose
-  "World & Money": "96, 165, 250", // blue
+  "Community Slang": "245, 158, 11", // amber
+  "Factions & Figures": "167, 139, 250", // violet
+  "Groups & Identity": "244, 63, 94", // crimson
+  "Government & Investigations": "52, 211, 153", // emerald
+  "Opposition Figures": "251, 113, 133", // rose
+  "World & Economy": "96, 165, 250", // blue
 };
+const ALL = "All Categories";
 const SURGE_MIN = 2;
-const SURGE_MIN_HITS = 25;
-const isEmerging = (t) => (t.surge || 0) >= SURGE_MIN && (t.recent_hits || 0) >= SURGE_MIN_HITS;
-const surgeHtml = (t) =>
-  t.surge == null || !t.recent_hits
-    ? `<span class="muted">—</span>`
-    : t.surge >= SURGE_MIN
-      ? `<b style="color:var(--orange)">${t.surge}×</b>`
-      : `<span class="muted">${t.surge}×</span>`;
+const BASELINE_DAYS = 56; // the 8 weeks before the window
+const WINDOWS = [7, 14, 30];
+const minHits = (win) => Math.round(25 * Math.sqrt(win / 14)); // ~18 / 25 / 37
 
 export function createNarrativesView(ctx, nav) {
   const state = {
     category: "Emerging",
+    win: 14, // Emerging window in days
+    endIdx: null, // index into nar.days of the window's last day; null = latest day in the span
+    storySort: "peak", // peak | size
     mode: "rates", // rates (per 10k) | counts (raw mentions)
     query: "",
     selectedTerm: null, // null => show Category Aggregate Sum!
@@ -38,7 +37,7 @@ export function createNarrativesView(ctx, nav) {
   function getCategories() {
     const terms = getNar().terms || [];
     const cats = Array.from(new Set(terms.map((t) => t.category))).filter((c) => c !== "Stories");
-    return ["Emerging", ...(terms.some((t) => t.category === "Stories") ? ["Stories"] : []), ...cats, "All"];
+    return ["Emerging", ...(terms.some((t) => t.category === "Stories") ? ["Stories"] : []), ALL, ...cats];
   }
 
   function getSubtabs() {
@@ -75,7 +74,7 @@ export function createNarrativesView(ctx, nav) {
     for (let i = 1; i < nD; i++) if (day_rates[i] > day_rates[peakIdx]) peakIdx = i;
     return {
       term: label,
-      category: state.category === "All" ? "Board Talk" : state.category,
+      category: state.category === ALL ? "Community Slang" : state.category,
       isAggregate: true,
       termCount: catTerms.length,
       total,
@@ -89,11 +88,134 @@ export function createNarrativesView(ctx, nav) {
     };
   }
 
+  // Window for Emerging/Surge: [startIdx, endIdx] over nar.days, plus the baseline before it.
+  function getWindow() {
+    const nar = getNar();
+    const days = nar.days || [];
+    let end = state.endIdx;
+    if (end == null) {
+      end = days.length - 1;
+      while (end > 0 && days[end] > ctx.span.to) end--;
+    }
+    end = Math.max(Math.min(end, days.length - 1), Math.min(days.length - 1, state.win + 13));
+    const start = Math.max(0, end - state.win + 1);
+    const bStart = Math.max(0, start - BASELINE_DAYS);
+    return { start, end, bStart, days };
+  }
+
+  function computeSurge(terms) {
+    const nar = getNar();
+    const items = nar.day_items || [];
+    const { start, end, bStart } = getWindow();
+    let rItems = 0, bItems = 0;
+    for (let i = start; i <= end; i++) rItems += items[i] || 0;
+    for (let i = bStart; i < start; i++) bItems += items[i] || 0;
+    const out = new Map();
+    for (const t of terms) {
+      const dc = t.day_counts || [];
+      let r = 0, b = 0;
+      for (let i = start; i <= end; i++) r += dc[i] || 0;
+      for (let i = bStart; i < start; i++) b += dc[i] || 0;
+      const surge = rItems && bItems ? (r / rItems) / ((b + 1) / bItems) : null;
+      out.set(t.term, { surge: surge == null ? null : Math.round(surge * 10) / 10, recent: r });
+    }
+    return out;
+  }
+
+  function surgeHtml(st) {
+    if (!st || st.surge == null || !st.recent) return `<span class="muted">—</span>`;
+    return st.surge >= SURGE_MIN ? `<b style="color:var(--orange)">${st.surge}×</b>` : `<span class="muted">${st.surge}×</span>`;
+  }
+
+  // Daily-resolution story timeline: one row per story, cell brightness = that day's share of the
+  // story's own peak, so short bursts and long-running stories read on the same scale.
+  function renderStoryTimeline(stories, activeName) {
+    const cv = document.getElementById("narStoryTimeline");
+    if (!cv) return;
+    const nar = getNar();
+    const days = nar.days || [];
+    const idx = days.map((d, i) => (ctx.inSpan(d) ? i : -1)).filter((i) => i >= 0);
+    if (!idx.length) return;
+    const labelW = 170, rowH = 15, top = 22;
+    const W = cv.parentElement.clientWidth;
+    const H = top + stories.length * rowH + 4;
+    const dpr = window.devicePixelRatio || 1;
+    cv.width = W * dpr; cv.height = H * dpr;
+    cv.style.width = W + "px"; cv.style.height = H + "px";
+    const g = cv.getContext("2d");
+    g.scale(dpr, dpr);
+    g.clearRect(0, 0, W, H);
+    const plotW = W - labelW - 8;
+    const cw = plotW / idx.length;
+    g.font = "10px 'IBM Plex Mono', monospace";
+    g.fillStyle = "#79879e";
+    let lastM = "";
+    idx.forEach((di, k) => {
+      const m = days[di].slice(0, 7);
+      if (m !== lastM) {
+        lastM = m;
+        const x = labelW + k * cw;
+        g.fillText(days[di].slice(5, 7) === "01" ? m : days[di].slice(5, 10), x + 2, 12);
+        g.fillStyle = "rgba(121,135,158,0.25)";
+        g.fillRect(x, 16, 1, H - 16);
+        g.fillStyle = "#79879e";
+      }
+    });
+    stories.forEach((t, r) => {
+      const y = top + r * rowH;
+      const raw = t.day_rates || [];
+      // 3-day smoothing so a story reads as a burst rather than scattered single-day mentions
+      const dr = raw.map((_, i) => ((raw[i - 1] || 0) + (raw[i] || 0) * 2 + (raw[i + 1] || 0)) / 4);
+      let mx = 0;
+      for (const di of idx) mx = Math.max(mx, dr[di] || 0);
+      const sel = t.term === activeName;
+      if (sel) {
+        g.fillStyle = "rgba(245,158,11,0.12)";
+        g.fillRect(0, y, W, rowH);
+      }
+      g.fillStyle = sel ? "#f59e0b" : "#cbd5e1";
+      g.font = "11px 'IBM Plex Sans', sans-serif";
+      g.fillText(t.term.length > 24 ? t.term.slice(0, 23) + "…" : t.term, 4, y + 11);
+      if (!mx) return;
+      idx.forEach((di, k) => {
+        const v = (dr[di] || 0) / mx;
+        if (v < 0.12) return;
+        g.fillStyle = `rgba(34, 211, 238, ${(0.1 + 0.9 * v).toFixed(2)})`;
+        g.fillRect(labelW + k * cw, y + 2, Math.max(1, cw - 0.3), rowH - 4);
+      });
+    });
+    cv.onmousemove = (e) => {
+      const rect = cv.getBoundingClientRect();
+      const x = e.clientX - rect.left, y = e.clientY - rect.top;
+      const r = Math.floor((y - top) / rowH), k = Math.floor((x - labelW) / cw);
+      const tip = document.getElementById("narStoryTip");
+      if (r < 0 || r >= stories.length || k < 0 || k >= idx.length) { tip.style.display = "none"; return; }
+      const t = stories[r], di = idx[k];
+      tip.style.display = "block";
+      tip.style.left = Math.min(W - 230, x + 12) + "px";
+      tip.style.top = y + 12 + "px";
+      tip.innerHTML = `<b>${esc(t.term)}</b><br>${days[di]}: ${fmtInt((t.day_counts || [])[di] || 0)} mentions<br><span class="muted">peak ${esc(t.peak_day)} · ${fmtInt(t.total)} total</span>`;
+    };
+    cv.onmouseleave = () => { document.getElementById("narStoryTip").style.display = "none"; };
+    cv.onclick = (e) => {
+      const rect = cv.getBoundingClientRect();
+      const r = Math.floor((e.clientY - rect.top - top) / rowH);
+      if (r >= 0 && r < stories.length) { state.selectedTerm = stories[r].term; render(container); }
+    };
+  }
+
   function renderTermChart(termObj) {
     if (!termObj) return;
     const nar = getNar();
     const allDays = nar.days || [];
-    const activeIdx = allDays.map((d, i) => (ctx.inSpan(d) ? i : -1)).filter((i) => i >= 0);
+    let activeIdx = allDays.map((d, i) => (ctx.inSpan(d) ? i : -1)).filter((i) => i >= 0);
+    let winStart = -1;
+    if (state.category === "Emerging") {
+      const w = getWindow();
+      activeIdx = [];
+      for (let i = w.bStart; i <= w.end; i++) activeIdx.push(i);
+      winStart = w.start;
+    }
     const labels = activeIdx.map((i) => allDays[i].slice(5));
     const dRates = activeIdx.map((i) => (termObj.day_rates || [])[i] || 0);
     const dCounts = activeIdx.map((i) => (termObj.day_counts || [])[i] || 0);
@@ -106,7 +228,7 @@ export function createNarrativesView(ctx, nav) {
           {
             label: "Daily Mentions / 10k items",
             data: dRates,
-            backgroundColor: `rgba(${rgb}, 0.45)`,
+            backgroundColor: activeIdx.map((i) => (winStart >= 0 && i >= winStart ? "rgba(251, 146, 60, 0.85)" : `rgba(${rgb}, 0.45)`)),
             borderColor: `rgb(${rgb})`,
             borderWidth: 1,
             yAxisID: "y",
@@ -161,31 +283,82 @@ export function createNarrativesView(ctx, nav) {
     const terms = nar.terms || [];
     const categories = getCategories();
     const q = state.query.trim().toLowerCase();
+    const surge = computeSurge(terms);
+    const win = getWindow();
+    const isEmerging = (t) => {
+      const st = surge.get(t.term);
+      return st && st.surge != null && st.surge >= SURGE_MIN && st.recent >= minHits(state.win);
+    };
     const inCat = (t) =>
-      state.category === "All" || (state.category === "Emerging" ? isEmerging(t) : t.category === state.category);
+      state.category === ALL || (state.category === "Emerging" ? isEmerging(t) : t.category === state.category);
     let filtered = terms.filter(
       (t) => inCat(t) && (!q || t.term.toLowerCase().includes(q) || t.category.toLowerCase().includes(q))
     );
-    if (state.category === "Emerging") filtered = filtered.slice().sort((a, b) => (b.surge || 0) - (a.surge || 0));
+    if (state.category === "Emerging") filtered = filtered.slice().sort((a, b) => surge.get(b.term).surge - surge.get(a.term).surge);
+    if (state.category === "Stories")
+      filtered = filtered.slice().sort((a, b) =>
+        state.storySort === "size" ? b.total - a.total : (a.peak_day < b.peak_day ? 1 : a.peak_day > b.peak_day ? -1 : 0)
+      );
+    const winLbl = `${win.days[win.start] || ""} → ${win.days[win.end] || ""}`;
     // Emerging and Stories are lists of unrelated topics: open the first one rather than a meaningless sum.
     const listCat = state.category === "Emerging" || state.category === "Stories";
     const activeTerm = state.selectedTerm
       ? filtered.find((t) => t.term === state.selectedTerm) || terms.find((t) => t.term === state.selectedTerm)
       : listCat
         ? filtered[0] || null
-        : buildCategoryAggregate(filtered, state.category === "All" ? "All Tracked Terms (Sum)" : `${state.category} — Category Sum`);
+        : buildCategoryAggregate(filtered, state.category === ALL ? "All Tracked Terms (Sum)" : `${state.category} — Category Sum`);
+    const activeSurge = activeTerm && !activeTerm.isAggregate ? surge.get(activeTerm.term) : null;
 
     el.innerHTML = `
       <div class="view-header">
         <div>
           <h1 class="view-title">Narrative Pulse</h1>
-          <div class="view-sub"><b>Emerging</b>: what's surging in the last 14 days vs the 8 weeks before. <b>Stories</b>: specific stories found automatically from bursts in post titles, rebuilt every data update. The rest are tracked themes: the board's own slang, its factional fights, and the groups and figures it fixates on. Counted across all post titles &amp; comments.</div>
+          <div class="view-sub"><b>Emerging</b>: terms and stories mentioned at least ${SURGE_MIN}× more in the chosen window than in the 8 weeks before it; step back through time with ◀ ▶. <b>Stories</b>: specific stories found automatically from bursts in post titles, rebuilt every data update. The rest are tracked themes. Counted across all post titles &amp; comments.</div>
         </div>
         <div class="seg-bar" id="narModeBar">
           <button class="seg-btn ${state.mode === "rates" ? "active" : ""}" data-m="rates">Rate per 10k items</button>
           <button class="seg-btn ${state.mode === "counts" ? "active" : ""}" data-m="counts">Raw Mentions</button>
         </div>
       </div>
+
+      ${
+        state.category === "Emerging"
+          ? `<div class="card" style="margin-bottom:14px">
+              <div class="card-head" style="flex-wrap:wrap;gap:10px">
+                <div>
+                  <div class="card-title">Emerging ${state.win} days: ${esc(winLbl)}</div>
+                  <div class="card-sub">${filtered.length} terms at ${SURGE_MIN}×+ their rate over the prior 8 weeks (min ${minHits(state.win)} mentions in the window). Orange bars in the chart are the window.</div>
+                </div>
+                <div style="display:flex;gap:8px;align-items:center">
+                  <button class="btn btn-sm" id="narWinPrev" ${win.start - state.win < 14 ? "disabled" : ""}>◀ ${state.win}d earlier</button>
+                  <button class="btn btn-sm" id="narWinNext" ${state.endIdx == null ? "disabled" : ""}>${state.win}d later ▶</button>
+                  <button class="btn btn-sm" id="narWinLatest" ${state.endIdx == null ? "disabled" : ""}>Latest</button>
+                  <div class="seg-bar" id="narWinBar">
+                    ${WINDOWS.map((w) => `<button class="seg-btn ${state.win === w ? "active" : ""}" data-w="${w}">${w}d</button>`).join("")}
+                  </div>
+                </div>
+              </div>
+              ${filtered.length ? "" : `<div class="muted" style="padding:6px 2px">Nothing surged in this window.</div>`}
+            </div>`
+          : ""
+      }
+      ${
+        state.category === "Stories"
+          ? `<div class="card" style="margin-bottom:14px">
+              <div class="card-head">
+                <div>
+                  <div class="card-title">Story Timeline</div>
+                  <div class="card-sub">${filtered.length} stories found automatically, one row each, by day. Brightness is each day's share of that story's own peak (3-day smoothed; days under 12% of peak hidden). Click a row to open it.</div>
+                </div>
+                <div class="seg-bar" id="narStorySort">
+                  <button class="seg-btn ${state.storySort === "peak" ? "active" : ""}" data-s="peak">Newest first</button>
+                  <button class="seg-btn ${state.storySort === "size" ? "active" : ""}" data-s="size">Biggest first</button>
+                </div>
+              </div>
+              <div style="position:relative"><canvas id="narStoryTimeline" style="cursor:pointer"></canvas><div id="narStoryTip" class="nar-tip"></div></div>
+            </div>`
+          : ""
+      }
 
       <!-- Selected Term or Category Aggregate Sum Chart -->
       ${
@@ -197,7 +370,7 @@ export function createNarrativesView(ctx, nav) {
                     ${esc(activeTerm.term)}
                     ${activeTerm.isAggregate ? `<span class="sig-pill sig-power" style="margin-left:6px">Category Sum · ${activeTerm.termCount} terms</span>` : `<span class="pill pill-regular" style="margin-left:6px">${esc(activeTerm.category)}</span>`}
                   </div>
-                  <div class="card-sub mono">${fmtInt(activeTerm.total)} total mentions · peak ${esc(activeTerm.peak_day || activeTerm.peak_week)} (${activeTerm.peak_rate} / 10k)${!activeTerm.isAggregate && activeTerm.surge != null ? ` · last 14d ${fmtInt(activeTerm.recent_hits)} mentions, ${activeTerm.surge}× its prior rate` : ""}</div>
+                  <div class="card-sub mono">${fmtInt(activeTerm.total)} total mentions · peak ${esc(activeTerm.peak_day || activeTerm.peak_week)} (${activeTerm.peak_rate} / 10k)${activeSurge && activeSurge.surge != null ? ` · ${esc(winLbl)}: ${fmtInt(activeSurge.recent)} mentions, ${activeSurge.surge}× its prior rate` : ""}</div>
                   ${activeTerm.matches ? `<div class="card-sub">Matches: ${activeTerm.matches.map((m) => `<code>${esc(m)}</code>`).join(" ")}</div>` : ""}
                 </div>
                 <div style="display:flex;align-items:center;gap:8px">
@@ -263,7 +436,7 @@ export function createNarrativesView(ctx, nav) {
               <tr>
                 <th class="term-col">Term / Phrase</th>
                 <th style="text-align:right;padding-right:8px">Total</th>
-                <th style="text-align:right;padding-right:8px" title="Last 14 days vs the 8 weeks before">Surge</th>
+                <th style="text-align:right;padding-right:8px" title="${esc(winLbl)} vs the 8 weeks before">Surge</th>
                 ${nar.week_starts
                   .map((d, i) => (ctx.weekInSpan(d) ? `<th title="${nar.weeks[i]} (${d})">${i % 2 === 0 ? d.slice(5) : ""}</th>` : ""))
                   .join("")}
@@ -285,7 +458,7 @@ export function createNarrativesView(ctx, nav) {
                   return `<tr class="nar-row ${isSel ? "selected" : ""}" data-term="${esc(t.term)}">
                     <td class="term-name">${esc(t.term)}</td>
                     <td class="num muted" style="padding-right:8px">${fmtInt(t.total)}</td>
-                    <td class="num" style="padding-right:8px">${surgeHtml(t)}</td>
+                    <td class="num" style="padding-right:8px">${surgeHtml(surge.get(t.term))}</td>
                     ${activeIndices
                       .map((i) => {
                         const r = rateVals[i];
@@ -306,6 +479,29 @@ export function createNarrativesView(ctx, nav) {
     `;
 
     renderTermChart(activeTerm);
+    if (state.category === "Stories") renderStoryTimeline(filtered, activeTerm?.term);
+
+    const stepWin = (dir) => {
+      const w = getWindow();
+      let end = w.end + dir * state.win;
+      const saved = state.endIdx;
+      state.endIdx = null;
+      const latest = getWindow().end;
+      state.endIdx = saved;
+      if (end >= latest) state.endIdx = null;
+      else state.endIdx = Math.max(state.win + 13, end);
+      state.selectedTerm = null;
+      render(el);
+    };
+    el.querySelector("#narWinPrev")?.addEventListener("click", () => stepWin(-1));
+    el.querySelector("#narWinNext")?.addEventListener("click", () => stepWin(1));
+    el.querySelector("#narWinLatest")?.addEventListener("click", () => { state.endIdx = null; state.selectedTerm = null; render(el); });
+    el.querySelectorAll("#narWinBar .seg-btn").forEach((b) =>
+      b.addEventListener("click", () => { state.win = Number(b.dataset.w); state.selectedTerm = null; render(el); })
+    );
+    el.querySelectorAll("#narStorySort .seg-btn").forEach((b) =>
+      b.addEventListener("click", () => { state.storySort = b.dataset.s; render(el); })
+    );
 
     el.querySelectorAll("#narCatBar .seg-btn").forEach((b) => {
       b.addEventListener("click", () => {

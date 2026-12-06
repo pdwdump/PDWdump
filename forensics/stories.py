@@ -34,6 +34,7 @@ fifth second third free top end set use used dead killed shot arrested charged
 _CALENDAR = set(
     """
 january february march april may june july august september october november december
+jan feb mar apr jun jul aug sep sept oct nov dec
 monday tuesday wednesday thursday friday saturday sunday weekend
 christmas thanksgiving halloween easter fireworks independence memorial labor veterans
 holiday holidays new-year
@@ -52,7 +53,7 @@ def _tokens(title: str) -> list[tuple[str, bool, str]]:
     return out
 
 
-def discover_stories(posts: dict, min_titles: int = 60, max_stories: int = 48) -> list[dict]:
+def discover_stories(posts: dict, min_titles: int = 45, max_stories: int = 80) -> list[dict]:
     """Return story dicts: {label, names, phrases, titles, peak_week, burst}."""
     week_tot: Counter[str] = Counter()
     gram_weeks: dict[str, Counter[str]] = defaultdict(Counter)

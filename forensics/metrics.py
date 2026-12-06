@@ -85,73 +85,73 @@ _NON_ALNUM_TRANS = str.maketrans(
 # Exact words are matched lowercased, except ones containing a capital letter ("ICE"), which only
 # match written that way.
 NARRATIVE_TERMS: list[tuple[str, str, tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = [
-    # 1. Board talk: how the board talks about itself and its mood
-    ("Kek / Based", "Board Talk", ("kek", "keks", "kekd", "based", "basado"), (), ()),
-    ("Pedes / Frens", "Board Talk", ("pede", "pedes", "fren", "frens", "centipede", "centipedes"), (), ()),
-    ("Winning / 4D Chess", "Board Talk", ("winning",), (), ("tired of winning", "so much winning", "4d chess", "5d chess", "trust the plan", "enjoy the show")),
-    ("Nothing Ever Happens", "Board Talk", (), (), ("nothing ever happens", "nothing will happen", "nothing will come of", "nobody goes to jail", "no one goes to jail", "nobody will go to jail", "no one will go to jail", "where are the arrests", "no arrests", "zero arrests")),
-    ("Shills / Concern Trolls", "Board Talk", ("shill", "shills", "shilling", "shilly"), (), ("concern troll", "concern trolls", "concern trolling", "paid shill", "doomer shill")),
-    ("Feds / Glowies", "Board Talk", ("feds", "glowie", "glowies", "glowing", "fedpost", "fedposting", "fedboy", "fedboys", "glowboy"), (), ("fed post", "fbi plant", "glows in the dark", "glow in the dark")),
-    ("Doomers / Blackpill / Cope", "Board Talk", ("doomer", "doomers", "doomerism", "dooming", "blackpill", "blackpilled", "blackpilling", "cope", "coping", "copium", "seethe", "seething"), (), ("black pill",)),
-    ("Boomers / Normies", "Board Talk", ("boomer", "boomers", "boomercon", "boomercons", "normie", "normies", "zoomer", "zoomers"), (), ()),
-    ("Civil War / 1776", "Board Talk", ("1776", "secession", "secede"), (), ("civil war", "national divorce")),
-    ("Two-Tier Justice", "Board Talk", (), (), ("two tier", "two tiered", "2 tier", "rules for thee", "rules for me but not for thee")),
+    # 1. Community slang: how the board talks about itself and its mood
+    ("Kek / Based", "Community Slang", ("kek", "keks", "kekd", "based", "basado"), (), ()),
+    ("Pedes / Frens", "Community Slang", ("pede", "pedes", "fren", "frens", "centipede", "centipedes"), (), ()),
+    ("Winning / 4D Chess", "Community Slang", ("winning",), (), ("tired of winning", "so much winning", "4d chess", "5d chess", "trust the plan", "enjoy the show")),
+    ("Nothing Ever Happens", "Community Slang", (), (), ("nothing ever happens", "nothing will happen", "nothing will come of", "nobody goes to jail", "no one goes to jail", "nobody will go to jail", "no one will go to jail", "where are the arrests", "no arrests", "zero arrests")),
+    ("Shills / Concern Trolls", "Community Slang", ("shill", "shills", "shilling", "shilly"), (), ("concern troll", "concern trolls", "concern trolling", "paid shill", "doomer shill")),
+    ("Feds / Glowies", "Community Slang", ("feds", "glowie", "glowies", "glowing", "fedpost", "fedposting", "fedboy", "fedboys", "glowboy"), (), ("fed post", "fbi plant", "glows in the dark", "glow in the dark")),
+    ("Doomers / Blackpill / Cope", "Community Slang", ("doomer", "doomers", "doomerism", "dooming", "blackpill", "blackpilled", "blackpilling", "cope", "coping", "copium", "seethe", "seething"), (), ("black pill",)),
+    ("Boomers / Normies", "Community Slang", ("boomer", "boomers", "boomercon", "boomercons", "normie", "normies", "zoomer", "zoomers"), (), ()),
+    ("Civil War / 1776", "Community Slang", ("1776", "secession", "secede"), (), ("civil war", "national divorce")),
+    ("Two-Tier Justice", "Community Slang", (), (), ("two tier", "two tiered", "2 tier", "rules for thee", "rules for me but not for thee")),
 
-    # 2. Movement fights: who's in, who's out, and the America First vs Israel First split
-    ("Israel First vs America First", "Movement Fights", ("israelfirst", "israelfirsters"), (), ("israel first", "israel firster", "israel firsters", "america first", "america last")),
-    ("Massie", "Movement Fights", ("massie",), (), ()),
-    ("Tucker Carlson", "Movement Fights", ("tucker",), (), ()),
-    ("Candace Owens", "Movement Fights", ("candace",), (), ()),
-    ("Fuentes / Groypers", "Movement Fights", ("fuentes", "groyper", "groypers", "groyp"), (), ()),
-    ("Charlie & Erika Kirk / TPUSA", "Movement Fights", ("tpusa", "erika", "kirk"), (), ("charlie kirk", "turning point")),
-    ("Laura Loomer", "Movement Fights", ("loomer",), (), ()),
-    ("MTG", "Movement Fights", ("mtg", "marjorie"), (), ("taylor greene",)),
-    ("Elon / Grok", "Movement Fights", ("elon", "musk", "grok"), (), ()),
-    ("Bannon", "Movement Fights", ("bannon",), (), ("war room",)),
-    ("Shapiro / Levin / Neocons", "Movement Fights", ("shapiro", "levin", "neocon", "neocons", "neoconservative", "neoconservatives"), (), ()),
-    ("Vance / Rubio", "Movement Fights", ("vance", "jdvance", "rubio"), (), ()),
-    ("Hegseth", "Movement Fights", ("hegseth",), (), ()),
-    ("RINOs / Uniparty", "Movement Fights", ("rino", "rinos", "uniparty"), (), ("uni party",)),
+    # 2. Factions & figures: personalities and the America First vs Israel First split
+    ("Israel First vs America First", "Factions & Figures", ("israelfirst", "israelfirsters"), (), ("israel first", "israel firster", "israel firsters", "america first", "america last")),
+    ("Massie", "Factions & Figures", ("massie",), (), ()),
+    ("Tucker Carlson", "Factions & Figures", ("tucker",), (), ()),
+    ("Candace Owens", "Factions & Figures", ("candace",), (), ()),
+    ("Fuentes / Groypers", "Factions & Figures", ("fuentes", "groyper", "groypers", "groyp"), (), ()),
+    ("Charlie & Erika Kirk / TPUSA", "Factions & Figures", ("tpusa", "erika", "kirk"), (), ("charlie kirk", "turning point")),
+    ("Laura Loomer", "Factions & Figures", ("loomer",), (), ()),
+    ("MTG", "Factions & Figures", ("mtg", "marjorie"), (), ("taylor greene",)),
+    ("Elon / Grok", "Factions & Figures", ("elon", "musk", "grok"), (), ()),
+    ("Bannon", "Factions & Figures", ("bannon",), (), ("war room",)),
+    ("Shapiro / Levin / Neocons", "Factions & Figures", ("shapiro", "levin", "neocon", "neocons", "neoconservative", "neoconservatives"), (), ()),
+    ("Vance / Rubio", "Factions & Figures", ("vance", "jdvance", "rubio"), (), ()),
+    ("Hegseth", "Factions & Figures", ("hegseth",), (), ()),
+    ("RINOs / Uniparty", "Factions & Figures", ("rino", "rinos", "uniparty"), (), ("uni party",)),
 
-    # 3. Out-groups: the groups the board fixates on (slurs are counted under neutral labels)
-    ("Jews / \"JQ\"", "Out-Groups", ("jew", "jews", "jewish", "jq", "zog", "kike", "kikes", "joo", "joos"), (), ("jewish question", "synagogue of satan", "chosen people")),
-    ("Israel / AIPAC / Zionists", "Out-Groups", ("israel", "israeli", "israelis", "netanyahu", "bibi", "aipac"), ("zionis",), ()),
-    ("Indians / H-1B", "Out-Groups", ("indian", "indians", "h1b", "h1bs", "jeet", "jeets", "pajeet", "pajeets", "saar", "saars", "poojeet"), (), ("h 1b", "do the needful")),
-    ("Somalis", "Out-Groups", ("somali", "somalis", "somalia", "somalian", "mogadishu"), (), ()),
-    ("Muslims / Islam", "Out-Groups", ("muslim", "muslims", "islam", "islamic", "islamist", "islamists", "mosque", "mosques", "sharia", "muzzie", "muzzies", "muzzy", "mudslime", "mudslimes", "jihad", "jihadist", "jihadists"), (), ()),
-    ("Haitians", "Out-Groups", ("haitian", "haitians", "haiti"), (), ()),
-    ("Illegals / Deportation / ICE", "Out-Groups", ("illegal", "illegals", "asylum", "remigration", "remigrate", "ICE"), ("deport",), ("illegal alien", "illegal aliens")),
-    ("Trans / DEI", "Out-Groups", ("trans", "transgender", "tranny", "trannies", "troon", "troons", "dei"), (), ()),
+    # 3. Groups & identity: ethnic, religious and other groups discussed (slurs are counted under neutral labels)
+    ("Jews / Judaism", "Groups & Identity", ("jew", "jews", "jewish", "jq", "zog", "kike", "kikes", "joo", "joos"), (), ("jewish question", "synagogue of satan", "chosen people")),
+    ("Israel / AIPAC / Zionists", "Groups & Identity", ("israel", "israeli", "israelis", "netanyahu", "bibi", "aipac"), ("zionis",), ()),
+    ("Indians / H-1B", "Groups & Identity", ("indian", "indians", "h1b", "h1bs", "jeet", "jeets", "pajeet", "pajeets", "saar", "saars", "poojeet"), (), ("h 1b", "do the needful")),
+    ("Somalis", "Groups & Identity", ("somali", "somalis", "somalia", "somalian", "mogadishu"), (), ()),
+    ("Muslims / Islam", "Groups & Identity", ("muslim", "muslims", "islam", "islamic", "islamist", "islamists", "mosque", "mosques", "sharia", "muzzie", "muzzies", "muzzy", "mudslime", "mudslimes", "jihad", "jihadist", "jihadists"), (), ()),
+    ("Haitians", "Groups & Identity", ("haitian", "haitians", "haiti"), (), ()),
+    ("Immigration / Deportation / ICE", "Groups & Identity", ("illegal", "illegals", "asylum", "remigration", "remigrate", "ICE"), ("deport",), ("illegal alien", "illegal aliens")),
+    ("Trans / DEI", "Groups & Identity", ("trans", "transgender", "tranny", "trannies", "troon", "troons", "dei"), (), ()),
 
-    # 4. Admin & deep state: the administration's promises and the cases the board waits on
-    ("Epstein Files", "Admin & Deep State", ("epstein",), (), ("client list",)),
-    ("Kash / Bondi / Bongino", "Admin & Deep State", ("kash", "patel", "bondi", "bongino"), (), ()),
-    ("Deep State / J6", "Admin & Deep State", ("deepstate", "j6", "j6ers", "j6er"), (), ("deep state", "jan 6", "january 6")),
-    ("Fauci / Vaccines", "Admin & Deep State", ("fauci", "vax", "vaxx", "vaxxed", "jab", "jabbed", "mrna", "clotshot"), ("vaccin",), ()),
-    ("RFK Jr / MAHA", "Admin & Deep State", ("rfk", "maha", "tylenol", "fluoride"), (), ()),
-    ("USAID / NGOs", "Admin & Deep State", ("usaid", "ngo", "ngos"), (), ()),
-    ("Election Fraud / Mail-in", "Admin & Deep State", ("rigged", "rigging", "mailin"), (), ("stolen election", "election was stolen", "voter fraud", "election fraud", "mail in")),
-    ("Midterms / Redistricting", "Admin & Deep State", ("midterm", "midterms", "redistricting", "gerrymander", "gerrymandering"), (), ()),
-    ("Shutdown / Filibuster", "Admin & Deep State", ("shutdown", "filibuster", "filibustering"), (), ("shut down",)),
+    # 4. Government & investigations
+    ("Epstein Files", "Government & Investigations", ("epstein",), (), ("client list",)),
+    ("Kash / Bondi / Bongino", "Government & Investigations", ("kash", "patel", "bondi", "bongino"), (), ()),
+    ("Deep State / J6", "Government & Investigations", ("deepstate", "j6", "j6ers", "j6er"), (), ("deep state", "jan 6", "january 6")),
+    ("Fauci / Vaccines", "Government & Investigations", ("fauci", "vax", "vaxx", "vaxxed", "jab", "jabbed", "mrna", "clotshot"), ("vaccin",), ()),
+    ("RFK Jr / MAHA", "Government & Investigations", ("rfk", "maha", "tylenol", "fluoride"), (), ()),
+    ("USAID / NGOs", "Government & Investigations", ("usaid", "ngo", "ngos"), (), ()),
+    ("Election Fraud / Mail-in", "Government & Investigations", ("rigged", "rigging", "mailin"), (), ("stolen election", "election was stolen", "voter fraud", "election fraud", "mail in")),
+    ("Midterms / Redistricting", "Government & Investigations", ("midterm", "midterms", "redistricting", "gerrymander", "gerrymandering"), (), ()),
+    ("Shutdown / Filibuster", "Government & Investigations", ("shutdown", "filibuster", "filibustering"), (), ("shut down",)),
 
-    # 5. The enemy: specific opponents, not "Democrats" in general
-    ("Mamdani", "The Enemy", ("mamdani", "zohran"), (), ()),
-    ("Newsom / Pritzker / Walz", "The Enemy", ("newsom", "newscum", "pritzker", "walz"), (), ()),
-    ("AOC / Squad", "The Enemy", ("aoc", "tlaib", "crockett"), (), ()),
-    ("Schumer / Pelosi / Jeffries", "The Enemy", ("schumer", "pelosi", "jeffries"), (), ()),
-    ("Antifa / No Kings", "The Enemy", ("antifa",), (), ("no kings",)),
-    ("Soros / Globalists", "The Enemy", ("soros", "globalist", "globalists", "globalism", "wef", "davos"), (), ()),
+    # 5. Opposition figures: specific opponents, not "Democrats" in general
+    ("Mamdani", "Opposition Figures", ("mamdani", "zohran"), (), ()),
+    ("Newsom / Pritzker / Walz", "Opposition Figures", ("newsom", "newscum", "pritzker", "walz"), (), ()),
+    ("AOC / Squad", "Opposition Figures", ("aoc", "tlaib", "crockett"), (), ()),
+    ("Schumer / Pelosi / Jeffries", "Opposition Figures", ("schumer", "pelosi", "jeffries"), (), ()),
+    ("Antifa / No Kings", "Opposition Figures", ("antifa",), (), ("no kings",)),
+    ("Soros / Globalists", "Opposition Figures", ("soros", "globalist", "globalists", "globalism", "wef", "davos"), (), ()),
 
-    # 6. World & money
-    ("Venezuela / Boat Strikes", "World & Money", ("venezuela", "venezuelan", "maduro"), (), ("boat strike", "boat strikes", "drug boat", "drug boats")),
-    ("Iran", "World & Money", ("iran", "iranian", "iranians"), (), ()),
-    ("Russia / Ukraine", "World & Money", ("russia", "russian", "putin", "ukraine", "ukrainian", "zelensky", "zelenskyy"), (), ()),
-    ("China", "World & Money", ("china", "chinese", "ccp"), (), ()),
-    ("Canada / Greenland", "World & Money", ("canada", "canadian", "canadians", "carney", "greenland"), (), ("51st state",)),
-    ("Tariffs", "World & Money", (), ("tariff",), ()),
-    ("Gold / Silver / Crypto", "World & Money", ("gold", "silver", "bitcoin", "btc", "crypto"), (), ()),
-    ("AI / Data Centers", "World & Money", ("ai", "llm", "chatgpt", "openai", "datacenter", "datacenters"), (), ("data center", "data centers")),
-    ("Flock Cameras / Surveillance", "World & Money", ("flock", "palantir", "surveillance"), (), ("digital id",)),
+    # 6. World & economy
+    ("Venezuela / Boat Strikes", "World & Economy", ("venezuela", "venezuelan", "maduro"), (), ("boat strike", "boat strikes", "drug boat", "drug boats")),
+    ("Iran", "World & Economy", ("iran", "iranian", "iranians"), (), ()),
+    ("Russia / Ukraine", "World & Economy", ("russia", "russian", "putin", "ukraine", "ukrainian", "zelensky", "zelenskyy"), (), ()),
+    ("China", "World & Economy", ("china", "chinese", "ccp"), (), ()),
+    ("Canada / Greenland", "World & Economy", ("canada", "canadian", "canadians", "carney", "greenland"), (), ("51st state",)),
+    ("Tariffs", "World & Economy", (), ("tariff",), ()),
+    ("Gold / Silver / Crypto", "World & Economy", ("gold", "silver", "bitcoin", "btc", "crypto"), (), ()),
+    ("AI / Data Centers", "World & Economy", ("ai", "llm", "chatgpt", "openai", "datacenter", "datacenters"), (), ("data center", "data centers")),
+    ("Flock Cameras / Surveillance", "World & Economy", ("flock", "palantir", "surveillance"), (), ("digital id",)),
 ]
 
 # Broad catchphrase buckets: scanned so catchphrase trolls (e.g. "GEOTUS" in 90% of comments) are still
@@ -2499,6 +2499,7 @@ class ForensicAnalyzer:
                 for wk in self.all_weeks
             ],
             "terms": narrative_rows,
+            "day_items": day_totals,  # titles + comments per day: lets the browser recompute surge for any window
         }
         domains_payload = {
             "media_summary": media_summary,
