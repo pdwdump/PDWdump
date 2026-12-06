@@ -105,30 +105,6 @@ body.hide-tags .priv-pill { display: none; }
   border-radius: 999px;
 }
 
-.corpus-ribbon {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  flex-wrap: wrap;
-  padding: 4px 0;
-}
-.cr-stat {
-  display: flex;
-  align-items: baseline;
-  gap: 5px;
-  font-size: 11.5px;
-}
-.cr-val {
-  font-family: var(--mono);
-  font-weight: 600;
-  font-size: 13px;
-  color: var(--ink);
-}
-.cr-lbl {
-  color: var(--muted);
-  font-size: 11px;
-}
-
 .topbar-controls {
   margin-left: auto;
   display: flex;

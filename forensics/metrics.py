@@ -1896,6 +1896,7 @@ class ForensicAnalyzer:
 
         for day in all_days:
             m = raw_day_metrics[day]
+            plist = day_posts.get(day, [])
             anom_score = min(100, int(round(100.0 * math.sqrt(m["raw_anom"] / max_anom))))
             cal_row = {
                 "day": day,

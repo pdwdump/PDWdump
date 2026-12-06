@@ -37,7 +37,6 @@ export function createOverviewView(ctx, nav) {
       ? (days.reduce((s, d) => s + d.avg_post_score * d.posts, 0) / Math.max(1, totPosts)).toFixed(1)
       : "—";
 
-    const bc = ctx.manifest.totals.badge_counts || ctx.manifest.totals.tier_counts || {};
     const hl = ctx.manifest.overview_highlights || {};
     const H = ctx.manifest.headlines || {};
     const ro = H.race_outcome || {};
@@ -62,25 +61,12 @@ export function createOverviewView(ctx, nav) {
 
     el.innerHTML = `
       <!-- Span KPI Strip -->
-      <div class="grid-6" style="margin-bottom:14px">
+      <div class="grid-5" style="margin-bottom:14px">
         <div class="kpi-tile"><div class="kpi-label">Span Comments</div><div class="kpi-val">${fmtInt(totCmts)}</div><div class="kpi-note">${fmtInt(Math.round(totCmts / Math.max(1, days.length)))} / day</div></div>
         <div class="kpi-tile"><div class="kpi-label">Span Posts</div><div class="kpi-val">${fmtInt(totPosts)}</div><div class="kpi-note">${fmtInt(Math.round(totPosts / Math.max(1, days.length)))} / day</div></div>
         <div class="kpi-tile"><div class="kpi-label">Avg Post Score</div><div class="kpi-val" style="color:var(--amber)">${avgPostScore}</div><div class="kpi-note">${esc(scoreTrend)}</div></div>
         <div class="kpi-tile"><div class="kpi-label">Observed Stickies</div><div class="kpi-val">${fmtInt(totStickies)}</div><div class="kpi-note">${(totStickies / Math.max(1, days.length)).toFixed(1)} / day · a lower bound</div></div>
         <div class="kpi-tile"><div class="kpi-label">Removals / Nukes</div><div class="kpi-val" style="color:var(--rose)">${fmtInt(totRems)}</div><div class="kpi-note">${fmtInt(totNukes)} nuked</div></div>
-        <div class="kpi-tile">
-          <div class="kpi-label">Flagged Archetypes</div>
-          <div class="kpi-val" style="font-size:12px;margin-top:5px;display:flex;gap:4px;flex-wrap:wrap">
-            <span class="pill pill-power">${bc.power || 0} power</span>
-            <span class="pill pill-modpet">${bc.modpet || 0} modpet</span>
-            <span class="pill pill-bot">${bc.bot || 0} bot</span>
-            <span class="pill pill-shill">${bc.shill || 0} shill</span>
-            <span class="pill pill-burner">${bc.burner || 0} burner</span>
-            <span class="pill pill-troll">${bc.troll || 0} troll</span>
-            <span class="pill pill-campaign">${cs.raid_accounts || 0} raid</span>
-          </div>
-          <div class="kpi-note">${bc.mod || 24} moderators</div>
-        </div>
       </div>
 
       <!-- Daily Comments & Post Score Chart -->
