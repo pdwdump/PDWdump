@@ -10,6 +10,7 @@ import {
   xHandleHtml,
 } from "../api.js";
 import { renderChart, renderHourlyChart } from "../charts.js";
+import { urlBind } from "./_ui.js";
 
 const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -554,5 +555,6 @@ export function createDailyView(ctx, nav) {
     });
   }
 
-  return { render, selectDay, getSubtabs, getActiveSubtab, setSubtab };
+  const urlState = urlBind(state, { preset: "s", from: "s", to: "s", query: "s" });
+  return { render, getUrlState: urlState.getUrlState, setUrlState: urlState.setUrlState, selectDay, getSubtabs, getActiveSubtab, setSubtab };
 }

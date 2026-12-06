@@ -2,6 +2,7 @@
 
 import { authorHtml, esc, fmtInt } from "../api.js";
 import { renderChart } from "../charts.js";
+import { urlBind } from "./_ui.js";
 
 const CAT_COLORS = {
   Emerging: "251, 146, 60", // orange
@@ -23,7 +24,7 @@ export function createNarrativesView(ctx, nav) {
   const state = {
     category: "Emerging",
     win: 14, // Emerging window in days
-    endIdx: null, // index into nar.days of the window's last day; null = latest day in the span
+    endDay: null, // the window's last day (YYYY-MM-DD); null = latest day in the span
     storySort: "peak", // peak | size
     mode: "rates", // rates (per 10k) | counts (raw mentions)
     query: "",
@@ -88,15 +89,13 @@ export function createNarrativesView(ctx, nav) {
     };
   }
 
-  // Window for Emerging/Surge: [startIdx, endIdx] over nar.days, plus the baseline before it.
+  // Window for Emerging/Surge: [start, end] indexes into nar.days, plus the baseline before it.
   function getWindow() {
     const nar = getNar();
     const days = nar.days || [];
-    let end = state.endIdx;
-    if (end == null) {
-      end = days.length - 1;
-      while (end > 0 && days[end] > ctx.span.to) end--;
-    }
+    let end = days.length - 1;
+    const cap = state.endDay || ctx.span.to;
+    while (end > 0 && days[end] > cap) end--;
     end = Math.max(Math.min(end, days.length - 1), Math.min(days.length - 1, state.win + 13));
     const start = Math.max(0, end - state.win + 1);
     const bStart = Math.max(0, start - BASELINE_DAYS);
@@ -302,7 +301,8 @@ export function createNarrativesView(ctx, nav) {
     const winLbl = `${win.days[win.start] || ""} → ${win.days[win.end] || ""}`;
     // Emerging and Stories are lists of unrelated topics: open the first one rather than a meaningless sum.
     const listCat = state.category === "Emerging" || state.category === "Stories";
-    const activeTerm = state.selectedTerm
+    const keepSel = state.selectedTerm && (state.category !== "Emerging" || filtered.some((t) => t.term === state.selectedTerm));
+    const activeTerm = keepSel
       ? filtered.find((t) => t.term === state.selectedTerm) || terms.find((t) => t.term === state.selectedTerm)
       : listCat
         ? filtered[0] || null
@@ -331,14 +331,31 @@ export function createNarrativesView(ctx, nav) {
                 </div>
                 <div style="display:flex;gap:8px;align-items:center">
                   <button class="btn btn-sm" id="narWinPrev" ${win.start - state.win < 14 ? "disabled" : ""}>◀ ${state.win}d earlier</button>
-                  <button class="btn btn-sm" id="narWinNext" ${state.endIdx == null ? "disabled" : ""}>${state.win}d later ▶</button>
-                  <button class="btn btn-sm" id="narWinLatest" ${state.endIdx == null ? "disabled" : ""}>Latest</button>
+                  <button class="btn btn-sm" id="narWinNext" ${state.endDay == null ? "disabled" : ""}>${state.win}d later ▶</button>
+                  <button class="btn btn-sm" id="narWinLatest" ${state.endDay == null ? "disabled" : ""}>Latest</button>
                   <div class="seg-bar" id="narWinBar">
                     ${WINDOWS.map((w) => `<button class="seg-btn ${state.win === w ? "active" : ""}" data-w="${w}">${w}d</button>`).join("")}
                   </div>
                 </div>
               </div>
-              ${filtered.length ? "" : `<div class="muted" style="padding:6px 2px">Nothing surged in this window.</div>`}
+              ${
+                filtered.length
+                  ? `<div class="emerg-grid">
+                      ${filtered
+                        .map((t, i) => {
+                          const st = surge.get(t.term);
+                          const sel = activeTerm && activeTerm.term === t.term;
+                          return `<button class="emerg-item ${sel ? "selected" : ""}" data-term="${esc(t.term)}">
+                            <span class="emerg-rank mono">${i + 1}</span>
+                            <span class="emerg-name">${esc(t.term)}<span class="emerg-cat">${esc(t.category)}</span></span>
+                            <span class="emerg-surge mono">${st.surge}×</span>
+                            <span class="emerg-n mono" title="mentions in the window">${fmtInt(st.recent)}</span>
+                          </button>`;
+                        })
+                        .join("")}
+                    </div>`
+                  : `<div class="muted" style="padding:6px 2px">Nothing surged in this window.</div>`
+              }
             </div>`
           : ""
       }
@@ -484,20 +501,21 @@ export function createNarrativesView(ctx, nav) {
     const stepWin = (dir) => {
       const w = getWindow();
       let end = w.end + dir * state.win;
-      const saved = state.endIdx;
-      state.endIdx = null;
+      const saved = state.endDay;
+      state.endDay = null;
       const latest = getWindow().end;
-      state.endIdx = saved;
-      if (end >= latest) state.endIdx = null;
-      else state.endIdx = Math.max(state.win + 13, end);
-      state.selectedTerm = null;
+      state.endDay = saved;
+      state.endDay = end >= latest ? null : w.days[Math.max(state.win + 13, end)];
       render(el);
     };
     el.querySelector("#narWinPrev")?.addEventListener("click", () => stepWin(-1));
     el.querySelector("#narWinNext")?.addEventListener("click", () => stepWin(1));
-    el.querySelector("#narWinLatest")?.addEventListener("click", () => { state.endIdx = null; state.selectedTerm = null; render(el); });
+    el.querySelector("#narWinLatest")?.addEventListener("click", () => { state.endDay = null; state.selectedTerm = null; render(el); });
     el.querySelectorAll("#narWinBar .seg-btn").forEach((b) =>
       b.addEventListener("click", () => { state.win = Number(b.dataset.w); state.selectedTerm = null; render(el); })
+    );
+    el.querySelectorAll(".emerg-item[data-term]").forEach((b) =>
+      b.addEventListener("click", () => { state.selectedTerm = b.dataset.term; render(el); })
     );
     el.querySelectorAll("#narStorySort .seg-btn").forEach((b) =>
       b.addEventListener("click", () => { state.storySort = b.dataset.s; render(el); })
@@ -538,5 +556,6 @@ export function createNarrativesView(ctx, nav) {
     });
   }
 
-  return { render, getSubtabs, getActiveSubtab, setSubtab };
+  const urlState = urlBind(state, { win: "n", endDay: "s", storySort: "s", mode: "s", query: "s", selectedTerm: "s" });
+  return { render, getUrlState: urlState.getUrlState, setUrlState: urlState.setUrlState, getSubtabs, getActiveSubtab, setSubtab };
 }

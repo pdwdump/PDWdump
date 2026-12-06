@@ -4,6 +4,7 @@
 import { agePill, authorHtml, endStateBadge, esc, fmtInt, mountInfiniteList, weekStripHtml } from "../api.js";
 import { renderChart } from "../charts.js";
 import { openAuthorDrawer } from "../drawer.js";
+import { urlBind } from "./_ui.js";
 
 const OUTCOME_FILTERS = [
   { key: "all", label: "All Burners & Walkaways" },
@@ -271,5 +272,6 @@ export function createBurnersView(ctx, nav) {
     draw();
   }
 
-  return { render, getSubtabs, getActiveSubtab, setSubtab };
+  const urlState = urlBind(state, { sortBy: "s", sortDir: "n", query: "s" });
+  return { render, getUrlState: urlState.getUrlState, setUrlState: urlState.setUrlState, getSubtabs, getActiveSubtab, setSubtab };
 }

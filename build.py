@@ -374,8 +374,23 @@ def main() -> None:
     exports["domains"]["trends"] = insights.pop("source_trends")
     st, cp = insights["sticky"], insights["campaigns"]
     post_mix = _post_mix(analyzer.posts, analyzer.priv_map)
+    nar = exports["narratives"]
+    nar_days = nar.get("days") or []
+    emerging_now = sorted(
+        (t for t in nar["terms"] if (t.get("surge") or 0) >= 2 and (t.get("recent_hits") or 0) >= 25),
+        key=lambda t: -t["surge"],
+    )[:12]
     exports["core"]["headlines"] = {
         "post_mix": post_mix,
+        # Same rule as the Narrative Pulse Emerging tab (last 14 days vs the 8 weeks before)
+        "emerging": {
+            "from": nar_days[-14] if len(nar_days) >= 14 else (nar_days[0] if nar_days else ""),
+            "to": nar_days[-1] if nar_days else "",
+            "terms": [
+                {"term": t["term"], "category": t["category"], "surge": t["surge"], "recent": t["recent_hits"]}
+                for t in emerging_now
+            ],
+        },
         "sticky_multiplier": st["value"]["multiplier"],
         "sticky_med12": st["value"]["med12_stickied"],
         "never_med12": st["value"]["med12_never"],

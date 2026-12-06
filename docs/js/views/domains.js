@@ -1,6 +1,7 @@
 // Domains & Extracted X (@handle) Ecosystem Intelligence
 
 import { authorHtml, esc, fmtInt, mountInfiniteList, weekStripHtml, xHandleHtml } from "../api.js";
+import { urlBind } from "./_ui.js";
 
 export function createDomainsView(ctx, nav) {
   const state = {
@@ -282,5 +283,6 @@ export function createDomainsView(ctx, nav) {
     renderBody();
   }
 
-  return { render, getSubtabs, getActiveSubtab, setSubtab };
+  const urlState = urlBind(state, { query: "s", sortBy: "s", sortDir: "n" });
+  return { render, getUrlState: urlState.getUrlState, setUrlState: urlState.setUrlState, getSubtabs, getActiveSubtab, setSubtab };
 }

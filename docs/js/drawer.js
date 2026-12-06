@@ -29,6 +29,15 @@ const bodyEl = () => document.getElementById("drawerBody");
 
 let ctxRef = null;
 let drawerSeq = 0;
+// What the drawer is showing, as a URL token (u:name, x:handle, p:id:month:uuid); null when closed.
+let drawerLink = null;
+export function getDrawerLink() {
+  return drawerLink;
+}
+function setDrawerLink(v) {
+  drawerLink = v;
+  window.dispatchEvent(new Event("pdw:state"));
+}
 
 export function initDrawer(ctx) {
   ctxRef = ctx;
@@ -45,6 +54,7 @@ export function closeDrawer() {
   destroyChart("drawerPostCurve");
   backdrop().classList.add("hidden");
   drawer().classList.add("hidden");
+  if (drawerLink) setDrawerLink(null);
 }
 
 function openShell(titleHtml) {
@@ -55,6 +65,7 @@ function openShell(titleHtml) {
 
 export async function openAuthorDrawer(authorName) {
   const mySeq = ++drawerSeq;
+  setDrawerLink(`u:${authorName}`);
   let prof = ctxRef.authorMap.get(authorName);
   if (!prof && ctxRef.getAuthorProfile) {
     openShell(`<span>${esc(authorName)}</span>`);
@@ -426,6 +437,7 @@ function wireSqliteAuthorLoader(authorName) {
 export async function openHandleDrawer(handle) {
   const mySeq = ++drawerSeq;
   const h = String(handle || "").replace(/^@/, "");
+  setDrawerLink(`x:${h}`);
   openShell(`<span>@${esc(h)}</span><span class="muted mono" style="font-size:11.5px">X account · rundown of posts linking it</span>`);
   bodyEl().innerHTML = `<div class="boot-loader"><div class="spinner"></div><div class="mono muted">Loading @${esc(h)}…</div></div>`;
   let rd = null;
@@ -493,6 +505,7 @@ export async function openPostDrawer(postInfo) {
     postInfo.month ||
     (postInfo.day ? postInfo.day.slice(0, 7) : ctxRef.manifest.months[ctxRef.manifest.months.length - 1]);
 
+  setDrawerLink(`p:${postInfo.id}:${ym}:${postInfo.uuid || ""}`);
   const extUrl = postExternalUrl(postInfo.uuid);
   openShell(`
     <span>Post #${postInfo.id}</span>

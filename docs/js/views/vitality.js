@@ -7,6 +7,7 @@ import {
   renderScoreDecayChart,
   renderVitalityVolumeChart,
 } from "../charts.js";
+import { urlBind } from "./_ui.js";
 
 const TABS = [
   { key: "volume", label: "Volume & Scores" },
@@ -305,5 +306,6 @@ export function createVitalityView(ctx, nav) {
     });
   }
 
-  return { render, getSubtabs, getActiveSubtab, setSubtab };
+  const urlState = urlBind(state, { selectedTurnoverWeek: "s" });
+  return { render, getUrlState: urlState.getUrlState, setUrlState: urlState.setUrlState, getSubtabs, getActiveSubtab, setSubtab };
 }

@@ -138,6 +138,33 @@ export function createOverviewView(ctx, nav) {
         </div>
       </div>
 
+      <!-- Emerging now (same rule as Narrative Pulse > Emerging) -->
+      ${
+        (H.emerging?.terms || []).length
+          ? `<div class="card" style="margin-bottom:14px">
+              <div class="card-head">
+                <div>
+                  <div class="card-title">Emerging Now: ${esc(H.emerging.from)} → ${esc(H.emerging.to)}</div>
+                  <div class="card-sub">Stories and topics mentioned at least 2× more in the last 14 days than in the 8 weeks before.</div>
+                </div>
+                <a class="btn btn-sm" href="#/narratives/Emerging">Narrative Pulse →</a>
+              </div>
+              <div class="emerg-grid">
+                ${H.emerging.terms
+                  .map(
+                    (t, i) => `<a class="emerg-item" href="#/narratives/Emerging?selectedTerm=${encodeURIComponent(t.term)}">
+                      <span class="emerg-rank mono">${i + 1}</span>
+                      <span class="emerg-name">${esc(t.term)}<span class="emerg-cat">${esc(t.category)}</span></span>
+                      <span class="emerg-surge mono">${t.surge}×</span>
+                      <span class="emerg-n mono" title="mentions in the last 14 days">${fmtInt(t.recent)}</span>
+                    </a>`
+                  )
+                  .join("")}
+              </div>
+            </div>`
+          : ""
+      }
+
       <!-- 3-Column High-Signal Snapshot: Bots, Modpets, X (@handles) -->
       <div class="grid-3" style="margin-bottom:14px">
         <div class="card">

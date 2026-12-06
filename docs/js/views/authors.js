@@ -1,6 +1,7 @@
 // User Directory: all profiled users decoded from the binary table.bin, with taxonomy/status filters and sortable columns.
 
 import { agePill, authorHtml, clockStripHtml, endStateBadge, esc, fmtInt, mountInfiniteList, tzPill, weekStripHtml } from "../api.js";
+import { urlBind } from "./_ui.js";
 
 const FILTERS = [
   { key: "all", label: "All Users", defaultSort: "volume" },
@@ -333,5 +334,6 @@ export function createAuthorsView(ctx, nav) {
     renderRows();
   }
 
-  return { render, getSubtabs, getActiveSubtab, setSubtab };
+  const urlState = urlBind(state, { status: "s", query: "s", sortKey: "s", sortDir: "n", modSortKey: "s", modSortDir: "n" });
+  return { render, getUrlState: urlState.getUrlState, setUrlState: urlState.setUrlState, getSubtabs, getActiveSubtab, setSubtab };
 }

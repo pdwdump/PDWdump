@@ -25,7 +25,7 @@ import {
   resetSessionBytes,
 } from "./api.js";
 import { destroyAllCharts } from "./charts.js";
-import { initDrawer, openAuthorDrawer, openHandleDrawer, openPostDrawer } from "./drawer.js";
+import { closeDrawer, getDrawerLink, initDrawer, openAuthorDrawer, openHandleDrawer, openPostDrawer } from "./drawer.js";
 import { createOverviewView } from "./views/overview.js";
 import { createVitalityView } from "./views/vitality.js";
 import { createDailyView } from "./views/daily.js";
@@ -430,8 +430,81 @@ async function boot() {
 
       views[name].render(appEl);
       renderSidebarSubtabs();
-      window.scrollTo({ top: 0, behavior: "instant" });
+      if (!applyingUrl) window.scrollTo({ top: 0, behavior: "instant" });
+      syncUrl();
     }
+
+    // ---- URLs: #/view/subtab?span=..&<view state>&open=<drawer> ----
+    // Every view, subtab, time span, view state (selected term, window, sort...) and open drawer is
+    // reflected in the address bar, so any screen can be linked to and Back/Forward work.
+    let applyingUrl = false;
+    let lastPushKey = "";
+    function buildUrl() {
+      const v = views[currentView];
+      const sub = v?.getActiveSubtab?.();
+      let path = `#/${currentView}${sub != null && sub !== "" ? "/" + encodeURIComponent(sub) : ""}`;
+      const q = new URLSearchParams();
+      if (ctx.span.preset === "custom") {
+        q.set("from", ctx.span.from);
+        q.set("to", ctx.span.to);
+      } else if (ctx.span.preset && ctx.span.preset !== "all") q.set("span", ctx.span.preset);
+      for (const [k, val] of Object.entries(v?.getUrlState?.() || {})) q.set(k, val);
+      const open = getDrawerLink();
+      if (open) q.set("open", open);
+      const qs = q.toString();
+      return { url: path + (qs ? "?" + qs : ""), pushKey: `${path}|${open || ""}` };
+    }
+    function syncUrl() {
+      if (applyingUrl) return;
+      const { url, pushKey } = buildUrl();
+      if (url === location.hash) return;
+      // New history entries for a different screen or drawer; in-place updates for tweaks (sort, term...)
+      if (pushKey !== lastPushKey && location.hash) history.pushState(null, "", url);
+      else history.replaceState(null, "", url);
+      lastPushKey = pushKey;
+    }
+    let syncTimer = 0;
+    const syncSoon = () => {
+      clearTimeout(syncTimer);
+      syncTimer = setTimeout(syncUrl, 120);
+    };
+    new MutationObserver(syncSoon).observe(appEl, { childList: true, subtree: true });
+    window.addEventListener("pdw:state", syncSoon);
+
+    async function applyUrl() {
+      const m = location.hash.match(/^#\/([^/?]+)(?:\/([^?]*))?(?:\?(.*))?$/);
+      if (!m || !views[m[1]]) return false;
+      const [, view, sub, qs] = m;
+      const q = Object.fromEntries(new URLSearchParams(qs || ""));
+      applyingUrl = true;
+      try {
+        if (q.from && q.to) {
+          ctx.span.preset = "custom";
+          ctx.span.from = q.from < minDay ? minDay : q.from;
+          ctx.span.to = q.to > maxDay ? maxDay : q.to;
+        } else applySpanPreset(q.span || "all");
+        renderGlobalSpanBar();
+        const v = views[view];
+        if (sub && v.setSubtab) v.setSubtab(decodeURIComponent(sub));
+        if (v.setUrlState) v.setUrlState(q);
+        await switchView(view);
+        if (q.open) {
+          const [kind, ...rest] = q.open.split(":");
+          if (kind === "u") openAuthorDrawer(rest.join(":"));
+          else if (kind === "x") openHandleDrawer(rest.join(":"));
+          else if (kind === "p") openPostDrawer({ id: Number(rest[0]), month: rest[1], uuid: rest.slice(2).join(":") });
+        } else closeDrawer();
+      } finally {
+        applyingUrl = false;
+      }
+      lastPushKey = buildUrl().pushKey;
+      return true;
+    }
+    window.addEventListener("popstate", () => applyUrl());
+    // In-page links (href="#/view/sub?…") navigate through the router too
+    window.addEventListener("hashchange", () => {
+      if (!applyingUrl && buildUrl().url !== location.hash) applyUrl();
+    });
 
     const nav = {
       // go("sticky") or go("sticky", "ledger") / go("sticky:ledger") to land on a specific subtab
@@ -570,7 +643,7 @@ async function boot() {
       }
     });
 
-    switchView(currentView);
+    if (!(await applyUrl())) switchView(currentView);
   } catch (err) {
     appEl.innerHTML = `
       <div class="card">

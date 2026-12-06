@@ -6,6 +6,10 @@ Static forensic explorer for scraped **patriots.win** post, comment, sticky, and
 
 - **GitHub Pages:** <https://pdwdump.github.io/PDWdump/>
 
+## Links
+
+Every screen has a URL: `#/<view>/<subtab>?<state>`. The URL covers the time span (`span=30d`, or `from=`/`to=`), view state (selected term, Emerging window `win=`/`endDay=`, sorts, filters) and any open drawer (`open=u:<user>`, `open=x:<handle>`, `open=p:<id>:<month>:<uuid>`). Copy the address bar to share exactly what you're looking at; Back/Forward step through views, subtabs and drawers. Example: `#/narratives/Emerging?endDay=2026-11-08&selectedTerm=Lula`.
+
 ## What It Covers
 
 The archive is scraped hourly and sticky flags are only partially observed, so every view is built on signals the scrape captures reliably: exact comment/post timestamps, comment text, reply threading, removal status, and medians over many hourly snapshots. Sticky counts are shown as lower bounds.

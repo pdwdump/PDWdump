@@ -111,3 +111,29 @@ export function subtabbed(tabs, initial) {
 }
 
 export { esc, fmtInt };
+
+/**
+ * Expose chosen keys of a view's state object to the URL.
+ * spec: { key: "s" | "n" } (string / number). Only values that differ from the state's values at
+ * bind time are written; keys absent from a URL are left alone.
+ */
+export function urlBind(state, spec) {
+  const defaults = Object.fromEntries(Object.keys(spec).map((k) => [k, state[k]]));
+  return {
+    getUrlState() {
+      const out = {};
+      for (const k of Object.keys(spec)) {
+        const v = state[k];
+        if (v !== defaults[k] && v != null && v !== "") out[k] = String(v);
+      }
+      return out;
+    },
+    setUrlState(obj) {
+      for (const [k, type] of Object.entries(spec)) {
+        if (!(k in obj)) continue;
+        const raw = obj[k];
+        state[k] = type === "n" ? (raw === "" || raw == null ? defaults[k] : Number(raw)) : raw;
+      }
+    },
+  };
+}

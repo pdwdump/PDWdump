@@ -2,6 +2,7 @@
 
 import { authorHtml, clockStripHtml, endStateBadge, esc, fmtInt, mountInfiniteList, tzPill, weekStripHtml } from "../api.js";
 import { renderChart } from "../charts.js";
+import { urlBind } from "./_ui.js";
 
 const TABS = [
   { key: "top", label: "Most-Upvoted Comments" },
@@ -356,5 +357,6 @@ export function createCommentsView(ctx, nav) {
     draw();
   }
 
-  return { render, getSubtabs, getActiveSubtab, setSubtab };
+  const urlState = urlBind(state, { cmtSort: "s", cmtDir: "n", remSort: "s", remDir: "n", remStatus: "s", query: "s" });
+  return { render, getUrlState: urlState.getUrlState, setUrlState: urlState.setUrlState, getSubtabs, getActiveSubtab, setSubtab };
 }

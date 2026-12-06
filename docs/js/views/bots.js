@@ -1,6 +1,7 @@
 // Bots, Copy-Paste Spammers, /new Snipers & Shills — with status filters, activity sparklines & sortable columns
 
 import { clockStripHtml, endStateBadge, esc, fmtInt, mountInfiniteList, privPill, tzPill, weekStripHtml, xHandleHtml } from "../api.js";
+import { urlBind } from "./_ui.js";
 
 function consCell(a) {
   if (!a.clock_cons) return "—";
@@ -305,5 +306,6 @@ export function createBotsView(ctx, nav) {
     draw();
   }
 
-  return { render, getSubtabs, getActiveSubtab, setSubtab };
+  const urlState = urlBind(state, { status: "s", sortKey: "s", sortDir: "n" });
+  return { render, getUrlState: urlState.getUrlState, setUrlState: urlState.setUrlState, getSubtabs, getActiveSubtab, setSubtab };
 }
