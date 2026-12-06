@@ -3,7 +3,8 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>PDWdump — Forensic Discourse Intelligence</title>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <title>PDWdump — patriots.win archive explorer</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
@@ -15,7 +16,7 @@
   <header class="topbar">
     <div class="topbar-inner">
       <div class="brand" id="brandHome" title="Return to Overview">
-        <span class="brand-mark">PDWdump</span>
+        <img class="brand-logo" src="favicon.svg" alt="" width="26" height="26" /><span class="brand-mark">PDWdump</span>
         <span class="brand-sub" id="dateRangeBadge">loading…</span>
       </div>
 
@@ -60,6 +61,22 @@
       </div>
 
       <div class="nav-group">
+        <div class="nav-group-label">Power &amp; Moderation</div>
+        <button class="side-btn" data-view="sticky">
+          <span>Sticky Economy</span>
+          <span class="side-meta" id="navMetaSticky"></span>
+        </button>
+        <button class="side-btn" data-view="moderation">
+          <span>Moderation</span>
+          <span class="side-meta" id="navMetaModeration"></span>
+        </button>
+        <button class="side-btn" data-view="campaigns">
+          <span>Campaigns &amp; Evasion</span>
+          <span class="side-meta" id="navMetaCampaigns"></span>
+        </button>
+      </div>
+
+      <div class="nav-group">
         <div class="nav-group-label">Users</div>
         <button class="side-btn" data-view="authors">
           <span>User Directory</span>
@@ -73,24 +90,24 @@
           <span>Burners &amp; Walkaways</span>
           <span class="side-meta" id="navMetaBurners"></span>
         </button>
+        <button class="side-btn" data-view="community">
+          <span>Community Health</span>
+          <span class="side-meta" id="navMetaCommunity"></span>
+        </button>
       </div>
 
       <div class="nav-group">
-        <div class="nav-group-label">Posts</div>
+        <div class="nav-group-label">Content</div>
+        <button class="side-btn" data-view="dynamics">
+          <span>Threads &amp; Scores</span>
+          <span class="side-meta" id="navMetaDynamics"></span>
+        </button>
         <button class="side-btn" data-view="domains">
           <span>Domains &amp; X (@)</span>
           <span class="side-meta" id="navMetaDomains"></span>
         </button>
-        <button class="side-btn" data-view="votes">
-          <span>Vote Irregularities</span>
-          <span class="side-meta" id="navMetaVotes"></span>
-        </button>
-      </div>
-
-      <div class="nav-group">
-        <div class="nav-group-label">Comments</div>
         <button class="side-btn" data-view="comments">
-          <span>Top &amp; Viral Comments</span>
+          <span>Top Comments</span>
           <span class="side-meta" id="navMetaComments"></span>
         </button>
         <button class="side-btn" data-view="narratives">
@@ -101,15 +118,15 @@
 
       <div class="sidebar-legend">
         <div class="nav-group-label" style="margin-bottom:6px">Taxonomy Guide (Click to Filter)</div>
-        <div class="legend-item" data-tax-tab="power"><span class="pill pill-power">power</span><span>organic high-volume regular</span></div>
-        <div class="legend-item" data-tax-tab="mods"><span class="pill pill-mod">mod</span><span>authoritative site moderator</span></div>
-        <div class="legend-item" data-tax-tab="modpet"><span class="pill pill-modpet">modpet</span><span>anointed sticky VIP / mod alt</span></div>
-        <div class="legend-item" data-tax-tab="shadow"><span class="pill pill-shadow">shadow</span><span>unbanned covert anomaly</span></div>
-        <div class="legend-item" data-tax-tab="manip"><span class="pill pill-manip">manip</span><span>repeat vote irregularity target</span></div>
-        <div class="legend-item" data-tax-tab="bots_shills"><span class="pill pill-bot">bot</span><span>24/7 / feeder / copy-paste</span></div>
+        <div class="legend-item" data-tax-tab="power"><span class="pill pill-power">power</span><span>high-volume regular</span></div>
+        <div class="legend-item" data-tax-tab="mods"><span class="pill pill-mod">mod</span><span>site moderator</span></div>
+        <div class="legend-item" data-tax-tab="modpet"><span class="pill pill-modpet">modpet</span><span>sticky favorite</span></div>
+        <div class="legend-item" data-tax-tab="bots_shills"><span class="pill pill-bot">bot</span><span>24/7 clock / copy-paste / /new sniping</span></div>
         <div class="legend-item" data-tax-tab="bots_shills"><span class="pill pill-shill">shill</span><span>domain, @X, or topic pusher</span></div>
         <div class="legend-item" data-tax-tab="burner"><span class="pill pill-burner">burner</span><span>short-lived high-intensity burst</span></div>
         <div class="legend-item" data-tax-tab="trolls"><span class="pill pill-troll">troll</span><span>heavy removals / catchphrase spam</span></div>
+        <div class="legend-item" data-tax-tab="campaign"><span class="pill pill-campaign">campaign</span><span>posted a shared raid script</span></div>
+        <div class="legend-item" data-tax-tab="chain"><span class="pill pill-chain">chain</span><span>link in a ban-evasion chain</span></div>
       </div>
     </aside>
 

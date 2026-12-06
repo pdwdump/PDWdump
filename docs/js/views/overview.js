@@ -6,14 +6,19 @@ import {
   endStateBadge,
   esc,
   fmtInt,
-  tzPill,
   weekStripHtml,
 } from "../api.js";
-import {
-  heatmapHtml,
-  renderSpanDailyChart,
-  renderWeeklyHHIChart,
-} from "../charts.js";
+import { renderSpanDailyChart } from "../charts.js";
+
+function findingTile({ kicker, big, bigColor, line, note, go, goLabel }) {
+  return `<div class="finding">
+    <div class="finding-kicker">${kicker}</div>
+    <div class="finding-big" style="color:${bigColor || "var(--ink)"}">${big}</div>
+    <div class="finding-line">${line}</div>
+    ${note ? `<div class="finding-note">${note}</div>` : ""}
+    ${go ? `<button class="btn btn-sm finding-go" data-go="${go}">${goLabel} →</button>` : ""}
+  </div>`;
+}
 
 export function createOverviewView(ctx, nav) {
   const allDays = ctx.manifest.calendar;
@@ -33,12 +38,21 @@ export function createOverviewView(ctx, nav) {
 
     const bc = ctx.manifest.totals.badge_counts || ctx.manifest.totals.tier_counts || {};
     const hl = ctx.manifest.overview_highlights || {};
-    const globalHeatmap = ctx.manifest.global_heatmap || [];
-    const ss = ctx.manifest.shift_summary || {};
-    const monopolists = ctx.manifest.top_sticky_monopolists || [];
-    const hhiVals = (ctx.manifest.weekly_hhi || []).map((x) => (x.hhi <= 1 ? Math.round(x.hhi * 10000) : Math.round(x.hhi)));
-    const meanHhi = hhiVals.length ? Math.round(hhiVals.reduce((a, x) => a + x, 0) / hhiVals.length) : "—";
-    const peakHhi = hhiVals.length ? Math.max(...hhiVals) : "—";
+    const H = ctx.manifest.headlines || {};
+    const ro = H.race_outcome || {};
+    const tr = H.race_tier_rates || {};
+    const cs = H.campaigns || {};
+    const ns = H.name_stats || {};
+    const rt = Object.fromEntries((H.reply_targets || []).map((r) => [r.group, r]));
+    // Avg post score: first full month vs latest full month (computed, not hardcoded)
+    const months = ctx.manifest.months || [];
+    const monthAvg = (ym) => {
+      const md = allDays.filter((d) => d.day.startsWith(ym));
+      const p = md.reduce((s, d) => s + d.posts, 0);
+      return p ? (md.reduce((s, d) => s + d.avg_post_score * d.posts, 0) / p).toFixed(1) : "—";
+    };
+    const scoreTrend = months.length >= 3 ? `${months[1].slice(5)}/${months[1].slice(2, 4)} ${monthAvg(months[1])} → ${months[months.length - 2].slice(5)}/${months[months.length - 2].slice(2, 4)} ${monthAvg(months[months.length - 2])}` : "";
+    const hoursFmt = (h) => (h == null ? "—" : h < 48 ? `${h}h` : `${Math.round(h / 24)}d`);
 
     const burners = (hl.top_burners || []).filter((a) => a.last_day >= from && a.first_day <= to);
     const topBots = hl.top_bots || [];
@@ -50,22 +64,21 @@ export function createOverviewView(ctx, nav) {
       <div class="grid-6" style="margin-bottom:14px">
         <div class="kpi-tile"><div class="kpi-label">Span Comments</div><div class="kpi-val">${fmtInt(totCmts)}</div><div class="kpi-note">${fmtInt(Math.round(totCmts / Math.max(1, days.length)))} / day</div></div>
         <div class="kpi-tile"><div class="kpi-label">Span Posts</div><div class="kpi-val">${fmtInt(totPosts)}</div><div class="kpi-note">${fmtInt(Math.round(totPosts / Math.max(1, days.length)))} / day</div></div>
-        <div class="kpi-tile"><div class="kpi-label">Avg Post Score</div><div class="kpi-val" style="color:var(--amber)">${avgPostScore}</div><div class="kpi-note">Jun 107.8 → Dec 80.1</div></div>
-        <div class="kpi-tile"><div class="kpi-label">Real Stickies</div><div class="kpi-val">${fmtInt(totStickies)}</div><div class="kpi-note">${(totStickies / Math.max(1, days.length)).toFixed(1)} / day</div></div>
+        <div class="kpi-tile"><div class="kpi-label">Avg Post Score</div><div class="kpi-val" style="color:var(--amber)">${avgPostScore}</div><div class="kpi-note">${esc(scoreTrend)}</div></div>
+        <div class="kpi-tile"><div class="kpi-label">Observed Stickies</div><div class="kpi-val">${fmtInt(totStickies)}</div><div class="kpi-note">${(totStickies / Math.max(1, days.length)).toFixed(1)} / day · a lower bound</div></div>
         <div class="kpi-tile"><div class="kpi-label">Removals / Nukes</div><div class="kpi-val" style="color:var(--rose)">${fmtInt(totRems)}</div><div class="kpi-note">${fmtInt(totNukes)} nuked</div></div>
         <div class="kpi-tile">
           <div class="kpi-label">Flagged Archetypes</div>
           <div class="kpi-val" style="font-size:12px;margin-top:5px;display:flex;gap:4px;flex-wrap:wrap">
             <span class="pill pill-power">${bc.power || 0} power</span>
             <span class="pill pill-modpet">${bc.modpet || 0} modpet</span>
-            <span class="pill pill-shadow">${bc.shadow || 0} shadow</span>
-            <span class="pill pill-manip">${bc.manip || 0} manip</span>
             <span class="pill pill-bot">${bc.bot || 0} bot</span>
             <span class="pill pill-shill">${bc.shill || 0} shill</span>
             <span class="pill pill-burner">${bc.burner || 0} burner</span>
             <span class="pill pill-troll">${bc.troll || 0} troll</span>
+            <span class="pill pill-campaign">${cs.raid_accounts || 0} raid</span>
           </div>
-          <div class="kpi-note">${bc.mod || 24} authoritative mods</div>
+          <div class="kpi-note">${bc.mod || 24} moderators</div>
         </div>
       </div>
 
@@ -82,6 +95,63 @@ export function createOverviewView(ctx, nav) {
           </div>
         </div>
         <div class="chart-box"><canvas id="ovDailyChart"></canvas></div>
+      </div>
+
+      <!-- Key Findings: each backed by a dedicated evidence view -->
+      <div class="card" style="margin-bottom:14px">
+        <div class="card-head">
+          <div>
+            <div class="card-title">Key Findings</div>
+            <div class="card-sub">Each rests on fields the scrape captures reliably: exact timestamps, text, threading, removal status, and medians over many hourly snapshots.</div>
+          </div>
+        </div>
+        <div class="finding-grid">
+          ${findingTile({
+            kicker: "Value of a sticky",
+            big: H.sticky_multiplier ? `${H.sticky_multiplier}×` : "—",
+            bigColor: "var(--amber)",
+            line: `Posts still small at first sight reach a median <b>${fmtInt(H.sticky_med12)}</b> points at 12h if stickied, vs <b>${fmtInt(H.never_med12)}</b> if never stickied.`,
+            note: `Median score just before the first sticky sighting: ${H.median_score_before_sticky ?? "—"}. Mods pick from /new; the sticky makes the score.`,
+            go: "sticky",
+            goLabel: "Sticky Economy",
+          })}
+          ${findingTile({
+            kicker: "Modpets",
+            big: `${H.modpet_share ?? "—"}%`,
+            bigColor: "var(--violet)",
+            line: `of all observed stickies went to <b>${H.modpets ?? "—"}</b> modpet accounts, who wrote <b>${H.modpet_post_share ?? "—"}%</b> of posts.`,
+            note: "Sticky counts are lower bounds; labeling misses are spread across all users, not concentrated on modpets.",
+            go: "sticky",
+            goLabel: "Modpet Ledger",
+          })}
+          ${findingTile({
+            kicker: "Repost races",
+            big: `${tr.modpet?.win_rate ?? "—"}% <span class="finding-vs">vs ${tr.other?.win_rate ?? "—"}%</span>`,
+            bigColor: "var(--violet)",
+            line: `When a modpet reposts a story someone else posted first, their copy gets the sticky ${tr.modpet?.win_rate ?? "—"}% of the time vs ${tr.other?.win_rate ?? "—"}% for other reposters.`,
+            note: `Across ${fmtInt(H.races_with_sticky)} contested stories that got a sticky, it went to a later repost ${fmtInt(ro.later_won)} times and the original ${fmtInt(ro.first_won)} times.`,
+            go: "sticky",
+            goLabel: "Repost Races",
+          })}
+          ${findingTile({
+            kicker: "Raid campaigns",
+            big: fmtInt(cs.raid_accounts),
+            bigColor: "var(--rose)",
+            line: `throwaway accounts across <b>${fmtInt(cs.raids)}</b> raid campaigns posting identical scripts; <b>${fmtInt(cs.chain_accounts)}</b> accounts linked into ${fmtInt(cs.chains)} ban-evasion chains.`,
+            note: `Auto-generated names (fondClam, needySmelt7): ${fmtInt(ns.generated?.accounts)} accounts, ${ns.generated?.removed_pct ?? "—"}% removed vs ${ns.chosen?.removed_pct ?? "—"}%, median life ${hoursFmt(ns.generated?.median_lifespan_h)} vs ${hoursFmt(ns.chosen?.median_lifespan_h)}.`,
+            go: "campaigns",
+            goLabel: "Campaigns & Evasion",
+          })}
+          ${findingTile({
+            kicker: "Talking back to mods",
+            big: `${rt.mod?.rate ?? "—"}% <span class="finding-vs">vs ${rt.other?.rate ?? "—"}%</span>`,
+            bigColor: "var(--rose)",
+            line: `of replies to moderator comments get removed, vs replies to regular users.`,
+            note: `Top-level comments on mod posts: ${rt.mod?.top_rate ?? "—"}% removed vs ${rt.other?.top_rate ?? "—"}% elsewhere.`,
+            go: "moderation",
+            goLabel: "Moderation",
+          })}
+        </div>
       </div>
 
       <!-- 3-Column High-Signal Snapshot: Bots, Modpets, X (@handles) -->
@@ -110,11 +180,11 @@ export function createOverviewView(ctx, nav) {
 
         <div class="card">
           <div class="card-head">
-            <div class="card-title">Top Modpets (VIPs)</div>
-            <button class="btn btn-sm" id="ovGoModsBtn">User Directory →</button>
+            <div class="card-title">Top Modpets</div>
+            <button class="btn btn-sm" id="ovGoModsBtn">Sticky Economy →</button>
           </div>
           <div class="table-wrap"><table class="data">
-            <thead><tr><th>Author</th><th class="num">Stickies</th><th class="num">Rate</th><th class="num">Lift</th></tr></thead>
+            <thead><tr><th>Author</th><th class="num">Stickies</th><th class="num">Sticky Rate</th><th class="num">Lift</th></tr></thead>
             <tbody>
               ${topModpets
                 .map(
@@ -151,55 +221,6 @@ export function createOverviewView(ctx, nav) {
             </tbody>
           </table></div>
         </div>
-      </div>
-
-      <!-- Shift Heatmap, Weekly HHI & Top 25 Sticky Monopolists -->
-      <div class="card" style="margin-bottom:14px">
-        <div class="card-head">
-          <div>
-            <div class="card-title">Mod Shift Schedule (7×24 UTC) &amp; Sticky Concentration (HHI)</div>
-            <div class="card-sub">Editorial shift patterns &amp; sticky-slot monopoly across all ${fmtInt(ctx.manifest.totals.stickies)} real stickies.</div>
-          </div>
-          <div style="display:flex;gap:6px">
-            <button class="btn btn-sm" id="ovGoModsRosterBtn">24 Moderators →</button>
-            <button class="btn btn-sm" id="ovGoVotesBtn">Vote Irregularities →</button>
-          </div>
-        </div>
-
-        <div style="background:var(--surface-2);border:1px solid var(--border);border-radius:8px;padding:10px 12px;margin-bottom:12px;font-size:12px;line-height:1.5;color:var(--ink-soft)">
-          Out of <b>${fmtInt(ss.unique_sticky_authors || 0)}</b> users who ever received a sticky, the <b>#1 account holds ${ss.top1_share_pct ?? "—"}%</b>, the <b>top 5 control ${ss.top5_share_pct ?? "—"}%</b>, the <b>top 10 control ${ss.top10_share_pct ?? "—"}%</b>, and the <b>top 25 control ${ss.top25_share_pct ?? "—"}%</b> of all stickies.
-          Pinning peaks during <b>${esc(ss.peak_4h_utc || "—")} (${ss.peak_4h_pct ?? "—"}%)</b> — <b>${ss.peak_to_quiet_ratio ?? "—"}×</b> higher than overnight <b>${esc(ss.quiet_4h_utc || "—")} (${ss.quiet_4h_pct ?? "—"}%)</b>.
-          Weekday avg: <b>${ss.weekday_avg_stickies ?? "—"}</b> vs Weekend avg: <b>${ss.weekend_avg_stickies ?? "—"}</b> · Weekly HHI (0–10,000): avg <b>${meanHhi}</b>, peak <b>${peakHhi}</b>.
-        </div>
-
-        <div class="grid-2" style="margin-bottom:14px">
-          <div>
-            <div class="kpi-label" style="margin-bottom:6px">All-Time Sticky Placement Heatmap (7×24 UTC)</div>
-            ${heatmapHtml(globalHeatmap)}
-          </div>
-          <div>
-            <div class="kpi-label" style="margin-bottom:6px">Weekly Sticky-Author Concentration (HHI)</div>
-            <div class="chart-box-sm"><canvas id="ovHhiChart"></canvas></div>
-          </div>
-        </div>
-
-        <div class="kpi-label" style="margin-bottom:6px">Top 25 Sticky Monopolists (Control ${ss.top25_share_pct ?? "—"}% of All Stickies)</div>
-        <div class="table-wrap" style="max-height:310px;overflow-y:auto"><table class="data">
-          <thead><tr><th>#</th><th>User</th><th>Est. TZ</th><th class="num">Stickies ↓</th><th class="num">Site Share</th></tr></thead>
-          <tbody>
-            ${monopolists
-              .map(
-                (m, idx) => `<tr>
-                  <td class="mono muted">${idx + 1}</td>
-                  <td>${authorHtml(m.author, m.tier)}</td>
-                  <td>${tzPill(m.tz)}</td>
-                  <td class="num"><span style="color:var(--amber);font-weight:600">${fmtInt(m.stickies)}</span></td>
-                  <td class="num mono">${m.share_pct}%</td>
-                </tr>`
-              )
-              .join("")}
-          </tbody>
-        </table></div>
       </div>
 
       <!-- Recent & Consequential Burners & Walkaways (secondary) -->
@@ -245,16 +266,14 @@ export function createOverviewView(ctx, nav) {
     `;
 
     renderSpanDailyChart("ovDailyChart", days, (clickedDay) => nav.openDay(clickedDay));
-    renderWeeklyHHIChart("ovHhiChart", ctx.manifest.weekly_hhi || []);
 
     el.querySelector("#ovGoVitalityBtn").addEventListener("click", () => nav.go("vitality"));
     el.querySelector("#ovGoDailyBtn").addEventListener("click", () => nav.openDay(to));
     el.querySelector("#ovGoBurnersBtn").addEventListener("click", () => nav.go("burners"));
     el.querySelector("#ovGoBotsBtn").addEventListener("click", () => nav.go("bots"));
-    el.querySelector("#ovGoModsBtn").addEventListener("click", () => nav.openUsersSubtab("modpet"));
-    el.querySelector("#ovGoModsRosterBtn").addEventListener("click", () => nav.openUsersSubtab("mods"));
+    el.querySelector("#ovGoModsBtn").addEventListener("click", () => nav.go("sticky"));
     el.querySelector("#ovGoDomainsBtn").addEventListener("click", () => nav.go("domains"));
-    el.querySelector("#ovGoVotesBtn").addEventListener("click", () => nav.go("votes"));
+    el.querySelectorAll(".finding-go[data-go]").forEach((b) => b.addEventListener("click", () => nav.go(b.dataset.go)));
   }
 
   return { render };

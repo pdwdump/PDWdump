@@ -62,12 +62,14 @@ function measureTransferBytes(url, res, fallbackBytes) {
 
 export async function fetchJSON(path) {
   if (jsonCache.has(path)) return jsonCache.get(path);
-  const p = fetch(path).then(async (res) => {
+  // "no-cache" = revalidate with the server (cheap 304 when unchanged) so a rebuild is never masked by a stale copy
+  const p = fetch(path, { cache: "no-cache" }).then(async (res) => {
     if (!res.ok) throw new Error(`HTTP ${res.status} loading ${path}`);
     const text = await res.text();
     addSessionBytes(measureTransferBytes(path, res, text.length));
     return JSON.parse(text);
   });
+  p.catch(() => jsonCache.delete(path));
   jsonCache.set(path, p);
   return p;
 }
@@ -86,20 +88,20 @@ export function authorHashBucket(name) {
 
 const TAG_BITS = [
   [1, "modpet"],
-  [2, "manip"],
   [4, "bot"],
   [8, "shill"],
   [16, "troll"],
-  [32, "shadow"],
   [64, "burner"],
+  [128, "campaign"],
+  [256, "chain"],
 ];
 const END_STATES = ["active", "banned", "muzzled", "silent"];
 
 export function decodeAuthorTableBin(buf) {
   const bytes = new Uint8Array(buf);
   const dv = new DataView(buf);
-  if (bytes[0] !== 80 || bytes[1] !== 68 || bytes[2] !== 87 || bytes[3] !== 49) {
-    throw new Error("Invalid table.bin magic (expected PDW1)");
+  if (bytes[0] !== 80 || bytes[1] !== 68 || bytes[2] !== 87 || bytes[3] !== 50) {
+    throw new Error("Invalid table.bin magic (expected PDW2)");
   }
   const n = dv.getUint32(4, true);
   const w = dv.getUint16(8, true);
@@ -158,13 +160,13 @@ export function decodeAuthorTableBin(buf) {
   const entropyX1000 = readU16();
   const sleepGap = readU8();
   const dupPctX10 = readU16();
-  const stickySnipes = readU16();
+  const laterWins = readU16();
   const fastCmts = readU16();
   const fastRateX10 = readU16();
   const botScore = readU8();
   const remScore = readU8();
   const shillScore = readU8();
-  const voteScore = readU8();
+  const passedOver = readU16();
   const burnerScore = readU8();
   const burnerRankX10 = readU16();
   const joinedIdx = readU16();
@@ -228,13 +230,13 @@ export function decodeAuthorTableBin(buf) {
       entropy: entropyX1000[i] / 1000,
       sleep_gap: sleepGap[i],
       dup_pct: dupPctX10[i] / 10,
-      sticky_snipes: stickySnipes[i],
+      later_wins: laterWins[i],
       fast_cmts: fastCmts[i],
       fast_rate: fastRateX10[i] / 10,
       bot_score: botScore[i],
       rem_score: remScore[i],
       shill_score: shillScore[i],
-      vote_score: voteScore[i],
+      passed_over: passedOver[i],
       burner_score: burnerScore[i],
       burner_rank: burnerRankX10[i] / 10,
       joined: joineds[joinedIdx[i]] || null,
@@ -250,11 +252,14 @@ export function decodeAuthorTableBin(buf) {
 export function loadAuthorTable() {
   if (authorTablePromise) return authorTablePromise;
   const path = "data/authors/table.bin";
-  authorTablePromise = fetch(path).then(async (res) => {
+  authorTablePromise = fetch(path, { cache: "no-cache" }).then(async (res) => {
     if (!res.ok) throw new Error(`HTTP ${res.status} loading ${path}`);
     const buf = await res.arrayBuffer();
     addSessionBytes(measureTransferBytes(path, res, buf.byteLength));
     return decodeAuthorTableBin(buf);
+  });
+  authorTablePromise.catch(() => {
+    authorTablePromise = null;
   });
   return authorTablePromise;
 }
@@ -283,6 +288,26 @@ export function loadPostsHub() {
 
 export function loadCommentsHub() {
   return fetchJSON("data/comments_hub.json");
+}
+
+export function loadSticky() {
+  return fetchJSON("data/sticky.json");
+}
+
+export function loadCampaigns() {
+  return fetchJSON("data/campaigns.json");
+}
+
+export function loadModeration() {
+  return fetchJSON("data/moderation.json");
+}
+
+export function loadDynamics() {
+  return fetchJSON("data/dynamics.json");
+}
+
+export function loadCommunity() {
+  return fetchJSON("data/community.json");
 }
 
 export function loadOps() {
@@ -482,13 +507,13 @@ export function privPill(tier) {
     mod: "Authoritative moderator",
     admin: "Flagged admin",
     pro: "Pro tier account",
-    modpet: "Anointed sticky VIP / assumed mod alt",
-    manip: "Repeat vote-irregularity recipient (multiple silent boosts or flat-discussion jumps)",
-    bot: "High-conviction automation / mechanical cadence / copy-paste / link feeder",
+    modpet: "Sticky favorite: 120+ stickies with multiple held at once, or 15+ stickies on 30%+ of posts",
+    bot: "Mechanical signature: flat 24/7 clock, copy-paste boilerplate, or sub-60s /new commenting",
     shill: "Single-domain, single-@X-handle, or obsessive single-topic promoter",
-    troll: "Heavy mod-removal / nuke target or repetitive catchphrase spammer",
-    shadow: "Hyper-velocity young account, rigid work-shift operator, or covert unbanned anomaly",
+    troll: "Heavy mod-removal / nuke target, banned provocateur, or catchphrase spammer",
     burner: "Short-lived high-intensity account burst",
+    campaign: "Posted a copy-paste raid script shared with other short-lived accounts",
+    chain: "Linked in a ban-evasion chain (successor account resumed the same script/vocabulary)",
     power: "Organic high-volume regular contributor",
   };
   return `<span class="pill priv-pill pill-${esc(tier)}" title="${esc(tips[tier] || tier)}">${esc(tier)}</span>`;

@@ -51,6 +51,11 @@ function baseOpts() {
   };
 }
 
+// Shared dark-theme defaults for ad-hoc charts in insight views
+export function chartOpts() {
+  return baseOpts();
+}
+
 export function renderChart(canvasId, config) {
   destroyChart(canvasId);
   const el = document.getElementById(canvasId);

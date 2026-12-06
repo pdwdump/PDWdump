@@ -9,12 +9,17 @@ import {
   loadAuthorByName,
   loadAuthorReasons,
   loadAuthorTable,
+  loadCampaigns,
   loadCommentsHub,
+  loadCommunity,
   loadCore,
   loadDomains,
+  loadDynamics,
+  loadModeration,
   loadNarratives,
   loadOps,
   loadPostsHub,
+  loadSticky,
   onBandwidthChange,
   privPill,
   resetSessionBytes,
@@ -27,7 +32,11 @@ import { createDailyView } from "./views/daily.js";
 import { createNarrativesView } from "./views/narratives.js";
 import { createBurnersView } from "./views/burners.js";
 import { createBotsView } from "./views/bots.js";
-import { createVotesView } from "./views/votes.js";
+import { createStickyView } from "./views/sticky.js";
+import { createCampaignsView } from "./views/campaigns.js";
+import { createModerationView } from "./views/moderation.js";
+import { createDynamicsView } from "./views/dynamics.js";
+import { createCommunityView } from "./views/community.js";
 import { createDomainsView } from "./views/domains.js";
 import { createAuthorsView } from "./views/authors.js";
 import { createCommentsView } from "./views/comments.js";
@@ -52,8 +61,9 @@ function hydrateAuthor(a) {
     sleep_gap: 0,
     fast_cmts: 0,
     fast_rate: 0,
-    sticky_snipes: 0,
-    sniper_score: 0,
+    later_wins: 0,
+    later_attempts: 0,
+    passed_over: 0,
     dup_pct: 0,
     removed: 0,
     nuked: 0,
@@ -62,16 +72,12 @@ function hydrateAuthor(a) {
     rem_score: 0,
     shill_score: 0,
     shill_target: "",
-    silent_boosts: 0,
-    flat_jumps: 0,
-    vote_spikes: 0,
     mod_sticky_cmts: 0,
     mod_first_cmts: 0,
     bot_score: 0,
     burner_score: 0,
     burner_rank: 0,
     power_score: 0,
-    vote_score: 0,
     shift_pct: 0,
     tz: "",
     tags: [],
@@ -82,8 +88,6 @@ function hydrateAuthor(a) {
     shill_reasons: [],
     burner_reasons: [],
     power_reasons: [],
-    shadow_reasons: [],
-    vote_reasons: [],
     ...a,
   };
 }
@@ -207,15 +211,21 @@ async function boot() {
           ctx.manifest.posts_hub = {
             top_score: resolve(raw.top_score),
             top_comments: resolve(raw.top_comments),
-            instant_stickies: resolve(raw.instant_stickies),
             failed_stickies: resolve(raw.failed_stickies),
-            longest_stickies: resolve(raw.longest_stickies),
           };
         } else {
           ctx.manifest.posts_hub = raw;
         }
         ctx._loaded.posts_hub = true;
         return ctx.manifest.posts_hub;
+      },
+      // Insight shards (one JSON each, loaded on first visit to their view)
+      insights: {},
+      async ensureInsight(key) {
+        if (ctx.insights[key]) return ctx.insights[key];
+        const loader = { sticky: loadSticky, campaigns: loadCampaigns, moderation: loadModeration, dynamics: loadDynamics, community: loadCommunity }[key];
+        ctx.insights[key] = await loader();
+        return ctx.insights[key];
       },
       async ensureCommentsHub() {
         if (ctx._loaded.comments_hub) return ctx.manifest.comments_hub;
@@ -245,7 +255,10 @@ async function boot() {
     document.getElementById("navMetaNarratives").textContent = `${t.narrative_terms || 73}`;
     document.getElementById("navMetaBurners").textContent = fmtInt((ec.banned || 0) + (ec.muzzled || 0));
     document.getElementById("navMetaBots").textContent = fmtInt(t.bots_shills_count || 0);
-    document.getElementById("navMetaVotes").textContent = fmtInt(t.vote_outliers_count || 0);
+    const H = core.headlines || {};
+    document.getElementById("navMetaSticky").textContent = H.sticky_multiplier ? `${H.sticky_multiplier}×` : "";
+    document.getElementById("navMetaCampaigns").textContent = fmtInt(H.campaigns?.raid_accounts || 0);
+    document.getElementById("navMetaModeration").textContent = fmtInt(t.removals);
     document.getElementById("navMetaDomains").textContent = fmtInt(t.unique_x_handles);
     document.getElementById("navMetaAuthors").textContent = fmtInt(t.authors_profiled);
     document.getElementById("navMetaComments").textContent = `${(t.comments / 1e6).toFixed(1)}M`;
@@ -368,16 +381,23 @@ async function boot() {
 
     renderGlobalSpanBar();
 
+    const INSIGHT_VIEWS = {
+      sticky: ["sticky"],
+      campaigns: ["campaigns"],
+      moderation: ["moderation"],
+      dynamics: ["dynamics"],
+      community: ["community"],
+    };
     // Lazy-load ONLY the tiny shards required by the target view
     async function ensureViewDeps(name) {
       if (name === "authors") await Promise.all([ctx.ensureAuthorTable(), ctx.ensureOps()]);
       else if (name === "bots") await Promise.all([ctx.ensureAuthorTable(), ctx.ensureReasons()]);
       else if (name === "burners") await Promise.all([ctx.ensureAuthorTable(), ctx.ensureReasons()]);
-      else if (name === "votes") await ctx.ensureOps();
+      else if (INSIGHT_VIEWS[name]) await Promise.all(INSIGHT_VIEWS[name].map((k) => ctx.ensureInsight(k)));
       else if (name === "narratives") await ctx.ensureNarratives();
       else if (name === "domains") await ctx.ensureDomains();
       else if (name === "daily") await Promise.all([ctx.ensurePostsHub(), ctx.ensureOps()]);
-      else if (name === "comments") await Promise.all([ctx.ensureAuthorTable(), ctx.ensureOps()]);
+      else if (name === "comments") await Promise.all([ctx.ensureAuthorTable(), ctx.ensureOps(), ctx.ensureCommentsHub()]);
     }
 
     let switchSeq = 0;
@@ -396,16 +416,24 @@ async function boot() {
         (name === "authors" && (!ctx._loaded.authorTable || !ctx._loaded.ops)) ||
         (name === "bots" && (!ctx._loaded.authorTable || !ctx._loaded.reasons)) ||
         (name === "burners" && (!ctx._loaded.authorTable || !ctx._loaded.reasons)) ||
-        (name === "votes" && !ctx._loaded.ops) ||
+        (INSIGHT_VIEWS[name] && INSIGHT_VIEWS[name].some((k) => !ctx.insights[k])) ||
         (name === "narratives" && !ctx._loaded.narratives) ||
         (name === "domains" && !ctx._loaded.domains) ||
         (name === "daily" && (!ctx._loaded.posts_hub || !ctx._loaded.ops)) ||
-        (name === "comments" && (!ctx._loaded.authorTable || !ctx._loaded.ops));
+        (name === "comments" && (!ctx._loaded.authorTable || !ctx._loaded.ops || !ctx._loaded.comments_hub));
 
       if (needsFetch) {
         appEl.innerHTML = `<div class="boot-loader"><div class="spinner"></div><div class="mono muted">Loading view shard…</div></div>`;
       }
-      await ensureViewDeps(name);
+      try {
+        await ensureViewDeps(name);
+      } catch (err) {
+        if (mySeq !== switchSeq) return;
+        console.error(`Failed to load data for view "${name}"`, err);
+        appEl.innerHTML = `<div class="boot-loader"><div class="mono" style="color:var(--rose)">Couldn't load this view's data.</div><div class="mono muted" style="font-size:12px;max-width:560px;text-align:center">${esc(err?.message || String(err))}</div><button class="btn btn-sm" id="retryView">Retry</button></div>`;
+        appEl.querySelector("#retryView")?.addEventListener("click", () => switchView(name));
+        return;
+      }
       if (mySeq !== switchSeq) return;
 
       views[name].render(appEl);
@@ -436,7 +464,11 @@ async function boot() {
     views.narratives = createNarrativesView(ctx, nav);
     views.burners = createBurnersView(ctx, nav);
     views.bots = createBotsView(ctx, nav);
-    views.votes = createVotesView(ctx, nav);
+    views.sticky = createStickyView(ctx, nav);
+    views.campaigns = createCampaignsView(ctx, nav);
+    views.moderation = createModerationView(ctx, nav);
+    views.dynamics = createDynamicsView(ctx, nav);
+    views.community = createCommunityView(ctx, nav);
     views.domains = createDomainsView(ctx, nav);
     views.authors = createAuthorsView(ctx, nav);
     views.comments = createCommentsView(ctx, nav);

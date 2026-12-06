@@ -76,12 +76,19 @@ body.hide-tags .priv-pill { display: none; }
 }
 .brand {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 9px;
   cursor: pointer;
   user-select: none;
   min-width: 210px;
 }
+.brand-logo {
+  width: 26px;
+  height: 26px;
+  flex: none;
+  filter: drop-shadow(0 0 6px rgba(249, 115, 22, 0.35));
+}
+
 .brand-mark {
   font-family: var(--mono);
   font-weight: 600;
@@ -468,8 +475,8 @@ body.hide-tags .priv-pill { display: none; }
 .pill-admin  { background: rgba(37, 99, 235, 0.24);  color: #93c5fd; border-color: rgba(147, 197, 253, 0.45); }
 .pill-pro    { background: rgba(148, 163, 184, 0.16); color: #cbd5e1; border-color: rgba(203, 213, 225, 0.32); }
 .pill-modpet { background: rgba(217, 70, 239, 0.20); color: #f0abfc; border-color: rgba(232, 121, 249, 0.48); }
-.pill-shadow { background: rgba(139, 92, 246, 0.20); color: #a78bfa; border-color: rgba(167, 139, 250, 0.45); }
-.pill-manip  { background: rgba(6, 182, 212, 0.18);  color: #22d3ee; border-color: rgba(34, 211, 238, 0.45); }
+.pill-campaign { background: rgba(244, 63, 94, 0.10); color: #fda4af; border-color: rgba(251, 113, 133, 0.55); border-style: dashed; }
+.pill-chain  { background: rgba(251, 146, 60, 0.10); color: #fdba74; border-color: rgba(251, 146, 60, 0.55); border-style: dashed; }
 .pill-bot    { background: rgba(234, 179, 8, 0.18);  color: #fde047; border-color: rgba(250, 204, 21, 0.45); }
 .pill-shill  { background: rgba(249, 115, 22, 0.20); color: #fb923c; border-color: rgba(251, 146, 60, 0.48); }
 .pill-burner { background: rgba(234, 88, 12, 0.22);  color: #ff7a59; border-color: rgba(255, 122, 89, 0.48); }
@@ -1064,3 +1071,39 @@ table.data th.sortable.sorted {
 .legend-item[data-tax-tab]:hover {
   background: var(--surface-2);
 }
+
+/* ---- Key findings grid (Overview) ---- */
+.finding-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px; }
+.finding {
+  background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px;
+  padding: 12px 13px 11px; display: flex; flex-direction: column; gap: 5px;
+}
+.finding-kicker { font-family: var(--mono); font-size: 10.5px; letter-spacing: .07em; text-transform: uppercase; color: var(--muted); }
+.finding-big { font-family: var(--mono); font-size: 26px; font-weight: 600; line-height: 1.1; }
+.finding-vs { font-size: 13px; color: var(--muted); font-weight: 500; }
+.finding-line { font-size: 12.5px; line-height: 1.45; color: var(--ink-2); }
+.finding-note { font-size: 11.5px; line-height: 1.4; color: var(--muted); }
+.finding-go { align-self: flex-start; margin-top: auto; }
+
+/* ---- Insight views ---- */
+.callout {
+  background: var(--surface-2); border: 1px solid var(--border); border-left: 3px solid var(--amber);
+  border-radius: 8px; padding: 10px 12px; font-size: 12.5px; line-height: 1.5; color: var(--ink-2);
+}
+.callout.caveat { border-left-color: var(--muted); font-size: 11.5px; color: var(--muted); }
+.callout b { color: var(--ink); }
+.race-arrow { color: var(--muted); font-family: var(--mono); padding: 0 4px; }
+.chain-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.chain-node {
+  display: inline-flex; flex-direction: column; gap: 1px; padding: 5px 8px; border-radius: 6px;
+  background: var(--surface-2); border: 1px solid var(--border); min-width: 120px;
+}
+.chain-node .cn-meta { font-family: var(--mono); font-size: 10.5px; color: var(--muted); }
+.chain-link { font-family: var(--mono); font-size: 10px; color: var(--orange); text-align: center; max-width: 130px; line-height: 1.25; }
+.script-text {
+  font-family: var(--mono); font-size: 11.5px; color: var(--ink-2); background: var(--surface-2);
+  border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; margin: 3px 0; white-space: pre-wrap; word-break: break-word;
+}
+.ret-cell { font-family: var(--mono); font-size: 11px; text-align: center; padding: 4px 2px; border-radius: 3px; }
+.campaign-card { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; background: var(--surface); }
+.campaign-card .cc-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 6px; }

@@ -18,6 +18,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from forensics import DEFAULT_OUT_DIR, DEFAULT_SOURCE_DB
+from forensics.insights import InsightBuilder
 from forensics.metrics import ForensicAnalyzer
 from forensics.shards import build_monthly_shard
 
@@ -34,12 +35,12 @@ def _month_bounds_ms(ym: str) -> tuple[int, int]:
 
 _TAG_BITS = {
     "modpet": 1,
-    "manip": 2,
     "bot": 4,
     "shill": 8,
     "troll": 16,
-    "shadow": 32,
     "burner": 64,
+    "campaign": 128,   # account used a copy-paste raid/campaign script
+    "chain": 256,      # account is a link in a ban-evasion chain
 }
 _END_STATE_CODE = {"active": 0, "banned": 1, "muzzled": 2, "silent": 3}
 
@@ -104,7 +105,7 @@ def _write_table_bin(path: Path, all_by_vol: list[dict], n_weeks: int) -> int:
         return m
 
     buf = bytearray()
-    buf += b"PDW1"
+    buf += b"PDW2"
     buf += struct.pack("<IHI", n, n_weeks, len(meta_bytes))
     buf += meta_bytes
 
@@ -130,13 +131,13 @@ def _write_table_bin(path: Path, all_by_vol: list[dict], n_weeks: int) -> int:
     buf += _u16(round((a.get("entropy", 0) or 0) * 1000) for a in all_by_vol)
     buf += _u8(a.get("sleep_gap", 0) for a in all_by_vol)
     buf += _u16(round((a.get("dup_pct", 0) or 0) * 10) for a in all_by_vol)
-    buf += _u16(a.get("sticky_snipes", 0) for a in all_by_vol)
+    buf += _u16(a.get("later_wins", 0) for a in all_by_vol)
     buf += _u16(a.get("fast_cmts", 0) for a in all_by_vol)
     buf += _u16(round((a.get("fast_rate", 0) or 0) * 10) for a in all_by_vol)
     buf += _u8(a.get("bot_score", 0) for a in all_by_vol)
     buf += _u8(a.get("rem_score", 0) for a in all_by_vol)
     buf += _u8(a.get("shill_score", 0) for a in all_by_vol)
-    buf += _u8(a.get("vote_score", 0) for a in all_by_vol)
+    buf += _u16(a.get("passed_over", 0) for a in all_by_vol)
     buf += _u8(a.get("burner_score", 0) for a in all_by_vol)
     buf += _u16(round((a.get("burner_rank", 0) or 0) * 10) for a in all_by_vol)
     buf += _u16(joined_map[a.get("joined") or ""] for a in all_by_vol)
@@ -188,6 +189,23 @@ def main() -> None:
     analyzer.compute_privileges_and_jumps()
     cdata = analyzer.scan_comments_and_spikes()
     authors = analyzer.build_author_profiles(cdata)
+    insights = InsightBuilder(conn, analyzer, cdata).run()
+    ib_counts = insights.pop("_author_counts")
+    for a in authors:
+        nm = a["author"]
+        a["later_wins"] = ib_counts["later_wins"].get(nm, 0)
+        a["later_attempts"] = ib_counts["later_attempts"].get(nm, 0)
+        a["passed_over"] = ib_counts["passed_over"].get(nm, 0)
+        camp = ib_counts["campaign_of"].get(nm)
+        chain = ib_counts["chain_of"].get(nm)
+        tags = list(a.get("tags", []))
+        if camp is not None:
+            a["campaigns"] = sorted(camp)
+            tags.append("campaign")
+        if chain is not None:
+            a["chain"] = chain
+            tags.append("chain")
+        a["tags"] = tags
 
     months = sorted({p["month"] for p in analyzer.posts.values()})
     shard_meta: list[dict] = []
@@ -225,6 +243,25 @@ def main() -> None:
 
     exports = analyzer.build_exports(cdata, shard_meta)
     exports["core"]["source_db_bytes"] = src_size
+    insights["moderation"]["removal_by_age"] = exports["ops"].get("removal_by_age")
+    insights["moderation"]["removal_sources"] = exports["ops"].get("removal_sources")
+    exports["domains"]["trends"] = insights.pop("source_trends")
+    st, cp = insights["sticky"], insights["campaigns"]
+    exports["core"]["headlines"] = {
+        "sticky_multiplier": st["value"]["multiplier"],
+        "sticky_med12": st["value"]["med12_stickied"],
+        "never_med12": st["value"]["med12_never"],
+        "median_score_before_sticky": st["timing"]["median_score_before"],
+        "races_with_sticky": st["races"]["with_sticky"],
+        "race_outcome": st["races"]["outcome"],
+        "race_tier_rates": st["races"]["tier_rates"],
+        "modpet_share": st["concentration"]["modpet_share"],
+        "modpet_post_share": st["concentration"]["modpet_post_share"],
+        "modpets": st["concentration"]["modpets"],
+        "campaigns": cp["summary"],
+        "name_stats": cp["name_stats"],
+        "reply_targets": insights["moderation"]["reply_targets"],
+    }
 
     # Compact & paginate authors into small shards for ultra-low-bandwidth browsing!
     compact_authors = []
@@ -248,6 +285,8 @@ def main() -> None:
     json_bytes += _write_json(args.out / "posts_hub.json", exports["posts_hub"])
     json_bytes += _write_json(args.out / "comments_hub.json", exports["comments_hub"])
     json_bytes += _write_json(args.out / "ops.json", exports["ops"])
+    for key in ("sticky", "campaigns", "moderation", "dynamics", "community"):
+        json_bytes += _write_json(args.out / f"{key}.json", insights[key])
 
     # Clean up legacy clique_exchanges.json & old fragmented author pagination folders
     for old_p in (args.out / "clique_exchanges.json", args.out / "authors.json"):
@@ -274,7 +313,7 @@ def main() -> None:
     for a in all_by_vol:
         br = " · ".join(a.get("bot_reasons", []))
         sr = " · ".join(a.get("shill_reasons", []))
-        lr = " · ".join(a.get("burner_reasons", []) or a.get("shadow_reasons", []))
+        lr = " · ".join(a.get("burner_reasons", []))
         if br or sr or lr:
             reasons_map[a["author"]] = [br, sr, lr]
     json_bytes += _write_json(authors_dir / "reasons.json", reasons_map)

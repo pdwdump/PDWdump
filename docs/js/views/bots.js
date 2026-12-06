@@ -1,4 +1,4 @@
-// Bots, Copy-Paste Spammers, Shills & Sticky Snipers — with Status Filters, Activity Sparklines & Clickable Column Sorting
+// Bots, Copy-Paste Spammers, /new Snipers & Shills — with status filters, activity sparklines & sortable columns
 
 import { clockStripHtml, endStateBadge, esc, fmtInt, mountInfiniteList, privPill, tzPill, weekStripHtml } from "../api.js";
 
@@ -25,14 +25,14 @@ export function createBotsView(ctx, nav) {
     return [
       { key: "bots", label: "Bot Signals" },
       { key: "repeaters", label: "Copy-Paste Spammers" },
-      { key: "snipers", label: "Sticky & /new Snipers" },
+      { key: "snipers", label: "/new Snipers (<60s)" },
       { key: "shills", label: "Domain, @X & Topic Shills" },
     ];
   }
   function getActiveSubtab() { return state.mode; }
   function setSubtab(key) {
     state.mode = key;
-    state.sortKey = key === "bots" ? "bot_score" : key === "repeaters" ? "dup_pct" : key === "snipers" ? "sticky_snipes" : "shill_score";
+    state.sortKey = key === "bots" ? "bot_score" : key === "repeaters" ? "dup_pct" : key === "snipers" ? "fast_cmts" : "shill_score";
     state.sortDir = -1;
     if (container) render(container);
   }
@@ -46,22 +46,22 @@ export function createBotsView(ctx, nav) {
     const rawSets = {
       bots: pool.filter((a) => a.bot_score >= 35 && inRange(a)),
       repeaters: pool.filter((a) => a.dup_pct >= 14 && inRange(a)),
-      snipers: pool.filter((a) => (a.sticky_snipes >= 6 || (a.fast_cmts >= 15 && a.fast_rate >= 2.5)) && inRange(a)),
+      snipers: pool.filter((a) => a.fast_cmts >= 15 && a.fast_rate >= 2.5 && inRange(a)),
       shills: pool.filter((a) => a.shill_score >= 25 && inRange(a)),
     };
 
     el.innerHTML = `
       <div class="view-header">
         <div>
-          <h1 class="view-title">Bots, Copy-Paste Repeaters, Snipers &amp; Shills</h1>
+          <h1 class="view-title">Bots, Copy-Paste Repeaters, /new Snipers &amp; Shills</h1>
           <div class="view-sub">Click any column header to sort. Click any user to inspect their 24h clock, activity history &amp; repeated text.</div>
         </div>
       </div>
 
       <div class="grid-4" style="margin-bottom:14px">
-        <div class="kpi-tile"><div class="kpi-label">High-Conviction Bots</div><div class="kpi-val" style="color:var(--cyan)">${rawSets.bots.length}</div><div class="kpi-note">0–1h sleep gap / automated feeders</div></div>
+        <div class="kpi-tile"><div class="kpi-label">High-Conviction Bots</div><div class="kpi-val" style="color:var(--cyan)">${rawSets.bots.length}</div><div class="kpi-note">flat 24/7 clock, boilerplate, or sniping</div></div>
         <div class="kpi-tile"><div class="kpi-label">Copy-Paste Repeaters</div><div class="kpi-val">${rawSets.repeaters.length}</div><div class="kpi-note">≥14% duplicate comment bodies</div></div>
-        <div class="kpi-tile"><div class="kpi-label">Sticky / /new Snipers</div><div class="kpi-val" style="color:var(--amber)">${rawSets.snipers.length}</div><div class="kpi-note">sub-60s / sub-120s comment campers</div></div>
+        <div class="kpi-tile"><div class="kpi-label">/new Snipers</div><div class="kpi-val" style="color:var(--amber)">${rawSets.snipers.length}</div><div class="kpi-note">15+ comments within 60s of a post going live</div></div>
         <div class="kpi-tile"><div class="kpi-label">Domain, @X &amp; Topic Shills</div><div class="kpi-val" style="color:var(--orange)">${rawSets.shills.length}</div><div class="kpi-note">pushing 1 domain, @X handle, or topic</div></div>
       </div>
 
@@ -70,7 +70,7 @@ export function createBotsView(ctx, nav) {
           <div class="seg-bar" id="botModeBar">
             <button class="seg-btn ${state.mode === "bots" ? "active" : ""}" data-m="bots">Bot Signals (${rawSets.bots.length})</button>
             <button class="seg-btn ${state.mode === "repeaters" ? "active" : ""}" data-m="repeaters">Copy-Paste Spammers (${rawSets.repeaters.length})</button>
-            <button class="seg-btn ${state.mode === "snipers" ? "active" : ""}" data-m="snipers">Sticky &amp; /new Snipers (${rawSets.snipers.length})</button>
+            <button class="seg-btn ${state.mode === "snipers" ? "active" : ""}" data-m="snipers">/new Snipers (${rawSets.snipers.length})</button>
             <button class="seg-btn ${state.mode === "shills" ? "active" : ""}" data-m="shills">Domain, @X &amp; Topic Shills (${rawSets.shills.length})</button>
           </div>
           <div class="seg-bar" id="botStatusBar"></div>
@@ -174,10 +174,10 @@ export function createBotsView(ctx, nav) {
       } else if (state.mode === "snipers") {
         b.innerHTML = `
           <div style="background:var(--surface-2);border:1px solid var(--border);border-radius:8px;padding:9px 12px;margin-bottom:10px;font-size:12px;line-height:1.5;color:var(--ink-soft)">
-            <b style="color:var(--ink)">What is Sticky &amp; /new Sniping?</b> Accounts that repeatedly land comments within <b>60 seconds</b> of a brand-new post going live (camping <code>/new</code> or running polling scripts) or within <b>120 seconds</b> of a thread getting stickied — often used to lock in the top-voted comment slot before organic readers arrive.
+            <b style="color:var(--ink)">What is /new sniping?</b> Accounts that repeatedly comment within <b>60 seconds</b> of a post going live, measured from exact post and comment timestamps. It suggests camping <code>/new</code> or a polling script; early comments do collect more upvotes (see Threads &amp; Scores → Early-Comment Advantage).
           </div>
           <div class="table-wrap"><table class="data">
-          <thead><tr><th>User</th>${th("sticky_snipes", "Sticky Snipes")}${th("fast_cmts", "Sub-60s")}${th("fast_rate", "Sub-60s %")}${th("avg_cmt_score", "Avg Score")}${th("comments", "Total Cmts")}<th>Activity</th><th>24h Clock</th><th>Est. TZ</th></tr></thead>
+          <thead><tr><th>User</th>${th("fast_cmts", "Sub-60s")}${th("fast_rate", "Sub-60s %")}${th("avg_cmt_score", "Avg Score")}${th("comments", "Total Cmts")}<th>Activity</th><th>24h Clock</th><th>Est. TZ</th></tr></thead>
           <tbody id="botTbody"></tbody>
         </table></div><div id="botSentinel" class="scroll-sentinel">Loading more…</div>`;
         mountInfiniteList({
@@ -188,8 +188,7 @@ export function createBotsView(ctx, nav) {
           pageSize: 40,
           renderItem: (a) => `<tr>
             <td>${botsAuthorHtml(a)}</td>
-            <td class="num"><span class="sig-pill sig-power">${fmtInt(a.sticky_snipes)}</span></td>
-            <td class="num">${fmtInt(a.fast_cmts)}</td>
+            <td class="num"><span class="sig-pill sig-power">${fmtInt(a.fast_cmts)}</span></td>
             <td class="num">${a.fast_rate}%</td>
             <td class="num">${a.avg_cmt_score}</td>
             <td class="num">${fmtInt(a.comments)}</td>

@@ -1,5 +1,4 @@
-// Unified User Directory: Powered by Compact Columnar table.json (~210 KB gz for ALL 6,396 users)
-// Zero pagination stutter, exact filtering across ALL taxonomies & status combinations, clickable column sorting!
+// User Directory: all profiled users decoded from the binary table.bin, with taxonomy/status filters and sortable columns.
 
 import { agePill, authorHtml, clockStripHtml, endStateBadge, esc, fmtInt, mountInfiniteList, tzPill, weekStripHtml } from "../api.js";
 
@@ -8,11 +7,11 @@ const FILTERS = [
   { key: "power", label: "Power Users", defaultSort: "comments" },
   { key: "mods", label: "Moderators (24)", defaultSort: "comments" },
   { key: "modpet", label: "Modpets", defaultSort: "stickies" },
-  { key: "shadow", label: "Shadow", defaultSort: "comments" },
-  { key: "manip", label: "Manipulators", defaultSort: "vote_score" },
   { key: "bots_shills", label: "Bots & Shills", defaultSort: "bot_score" },
   { key: "burner", label: "Burners", defaultSort: "burner_rank" },
   { key: "trolls", label: "Trolls", defaultSort: "rem_score" },
+  { key: "campaign", label: "Raid Accounts", defaultSort: "rem_rate" },
+  { key: "chain", label: "Evasion Chains", defaultSort: "rem_rate" },
 ];
 
 const SORTERS = {
@@ -20,7 +19,6 @@ const SORTERS = {
   bot_score: (a, b) => b.bot_score - a.bot_score || b.comments - a.comments,
   rem_score: (a, b) => b.rem_score - a.rem_score || b.rem_rate - a.rem_rate || b.comments - a.comments,
   shill_score: (a, b) => b.shill_score - a.shill_score || b.posts + b.comments - (a.posts + a.comments),
-  vote_score: (a, b) => b.vote_score - a.vote_score || b.posts - a.posts,
   burner_rank: (a, b) => b.burner_rank - a.burner_rank || b.burner_score - a.burner_score,
   stickies: (a, b) => b.stickies - a.stickies || b.posts - a.posts,
   posts: (a, b) => b.posts - a.posts,
@@ -76,10 +74,10 @@ export function createAuthorsView(ctx, nav) {
     if (f === "all") return true;
     if (f === "mods") return a.tier === "mod" || a.tier === "admin";
     if (f === "modpet") return hasTag(a, "modpet");
-    if (f === "manip") return hasTag(a, "manip") || a.vote_score >= 55;
     if (f === "bots_shills") return hasTag(a, "bot") || hasTag(a, "shill") || a.bot_score >= 35 || a.shill_score >= 25;
     if (f === "trolls") return hasTag(a, "troll") || a.rem_score >= 45;
-    if (f === "shadow") return hasTag(a, "shadow");
+    if (f === "campaign") return hasTag(a, "campaign");
+    if (f === "chain") return hasTag(a, "chain");
     if (f === "burner") return hasTag(a, "burner") || a.burner_score >= 40;
     if (f === "power") return a.tier === "power";
     return true;

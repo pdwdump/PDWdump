@@ -1,10 +1,10 @@
 // Domains & Extracted X (@handle) Ecosystem Intelligence
 
-import { authorHtml, esc, fmtInt, mountInfiniteList } from "../api.js";
+import { authorHtml, esc, fmtInt, mountInfiniteList, weekStripHtml } from "../api.js";
 
 export function createDomainsView(ctx, nav) {
   const state = {
-    tab: "x_handles", // x_handles | domains | shills
+    tab: "x_handles", // x_handles | domains | trends | shills
     query: "",
     sortBy: "posts",
     sortDir: -1,
@@ -14,6 +14,7 @@ export function createDomainsView(ctx, nav) {
     return [
       { key: "x_handles", label: "Extracted X @Handles" },
       { key: "domains", label: "Top Domains" },
+      { key: "trends", label: "Rising & Falling" },
       { key: "shills", label: "Single-Source & Topic Shills" },
     ];
   }
@@ -32,7 +33,7 @@ export function createDomainsView(ctx, nav) {
       <div class="view-header">
         <div>
           <h1 class="view-title">Domains &amp; X (@Handle) Intelligence</h1>
-          <div class="view-sub">Deconstructing external link sources, extracted X/Twitter accounts, sticky amplification bias, and single-source shills.</div>
+          <div class="view-sub">Where links come from: X/Twitter accounts, external domains, which sources are rising or fading, and single-source shills. Sticky counts are observed lower bounds.</div>
         </div>
       </div>
 
@@ -62,7 +63,7 @@ export function createDomainsView(ctx, nav) {
       <div class="card" style="margin-bottom:14px">
         <div class="card-head">
           <div class="card-title">Content Ecosystem Breakdown</div>
-          <div class="card-sub">Share of total posts vs moderator sticky rate by media type</div>
+          <div class="card-sub">Share of total posts and observed sticky rate by media type</div>
         </div>
         ${domData.media_summary
           .map(
@@ -80,6 +81,7 @@ export function createDomainsView(ctx, nav) {
           <div class="seg-bar" id="domTabBar">
             <button class="seg-btn ${state.tab === "x_handles" ? "active" : ""}" data-tab="x_handles">Extracted X @Handles (Top 80)</button>
             <button class="seg-btn ${state.tab === "domains" ? "active" : ""}" data-tab="domains">Top Domains (Top 80)</button>
+            <button class="seg-btn ${state.tab === "trends" ? "active" : ""}" data-tab="trends">Rising &amp; Falling</button>
             <button class="seg-btn ${state.tab === "shills" ? "active" : ""}" data-tab="shills">Single-Source Feeders &amp; Shills</button>
           </div>
           <input id="domSearch" class="input" type="search" placeholder="Filter @handle / domain / user…" value="${esc(state.query)}" />
@@ -180,6 +182,33 @@ export function createDomainsView(ctx, nav) {
             <td class="num">${d.top_author_pct >= 50 ? `<span class="sig-pill sig-shill">${d.top_author_pct}%</span>` : d.top_author_pct + "%"}</td>
           </tr>`,
         });
+      } else if (state.tab === "trends") {
+        const tr = domData.trends || {};
+        const months = tr.months || [];
+        const fmtM = (arr) => (arr || []).map((m) => m.slice(5)).join("+");
+        const tbl = (title, rows, isX) => `<div>
+          <div class="kpi-label" style="margin-bottom:6px">${title}</div>
+          <div class="table-wrap"><table class="data">
+            <thead><tr><th>${isX ? "@Handle" : "Domain"}</th><th class="num">${fmtM(tr.prior_months)} avg</th><th class="num">${fmtM(tr.recent_months)}</th><th class="num">Total</th><th>Monthly posts</th></tr></thead>
+            <tbody>${rows
+              .filter((r) => !q || r.key.toLowerCase().includes(q))
+              .slice(0, 25)
+              .map(
+                (r) => `<tr>
+                  <td class="mono">${isX ? `<a href="https://x.com/${encodeURIComponent(r.key)}" target="_blank" rel="noopener">@${esc(r.key)}</a>` : esc(r.key)}</td>
+                  <td class="num">${r.prior}</td>
+                  <td class="num"><b>${r.recent}</b></td>
+                  <td class="num muted">${fmtInt(r.total)}</td>
+                  <td>${weekStripHtml(r.series, months)}</td>
+                </tr>`
+              )
+              .join("")}</tbody>
+          </table></div></div>`;
+        tb.innerHTML = `
+          <div class="muted" style="font-size:11.5px;margin-bottom:10px">Posts per month: latest complete month vs the average of the two before it (sources with 40+ posts overall). Generic hosts (X, YouTube, image hosts) are excluded from domains. The current partial month is shown in the sparkline only.</div>
+          <div class="grid-2" style="margin-bottom:14px">${tbl("Rising X accounts", tr.x_rising || [], true)}${tbl("Fading X accounts", tr.x_falling || [], true)}</div>
+          <div class="grid-2">${tbl("Rising domains", tr.d_rising || [], false)}${tbl("Fading domains", tr.d_falling || [], false)}</div>
+        `;
       } else {
         if (!ctx._loaded.authorTable || !ctx._loaded.reasons) {
           tb.innerHTML = `<div class="muted mono" style="padding:16px">Loading user shill profiles…</div>`;

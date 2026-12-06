@@ -1,17 +1,17 @@
-// Comments Hub: DAILY Volume/Removals Chart + Column-Sortable Top Commenters, Status-Filterable Removals, & Illustrative Fast Vote-Bombs (Scatter + Sparklines)
+// Comments Hub: daily volume/removals chart, most-upvoted comments, sortable top commenters & status-filterable removals
 
 import { authorHtml, clockStripHtml, endStateBadge, esc, fmtInt, mountInfiniteList, tzPill, weekStripHtml } from "../api.js";
 import { renderChart } from "../charts.js";
 
 const TABS = [
+  { key: "top", label: "Most-Upvoted Comments" },
   { key: "commenters", label: "Top Commenters" },
-  { key: "removals", label: "Removals & Age Audit" },
-  { key: "spikes", label: "Fast Vote-Bombs (≤75m)" },
+  { key: "removals", label: "Most-Removed Users" },
 ];
 
 export function createCommentsView(ctx, nav) {
   const state = {
-    tab: "commenters", // commenters | removals | spikes
+    tab: "top", // top | commenters | removals
     cmtSort: "comments",
     cmtDir: -1,
     remSort: "removed",
@@ -34,13 +34,13 @@ export function createCommentsView(ctx, nav) {
     const spanCmts = days.reduce((s, d) => s + d.comments, 0);
     const spanRems = days.reduce((s, d) => s + d.removals, 0);
     const spanNukes = days.reduce((s, d) => s + d.nukes, 0);
-    const spanSpikes = (r.fast_comment_spikes || []).filter((sp) => ctx.inSpan(sp.day));
+    const spanTop = ((ctx.manifest.comments_hub || {}).top_comments || []).filter((c) => ctx.inSpan(c.day));
 
     el.innerHTML = `
       <div class="view-header">
         <div>
-          <h1 class="view-title">Top &amp; Viral Comments</h1>
-          <div class="view-sub">Daily comment &amp; removal trajectory, clickable-header Top Commenters, status-filterable Removals, and Fast Vote-Bombs (${ctx.span.from} → ${ctx.span.to}).</div>
+          <h1 class="view-title">Top Comments</h1>
+          <div class="view-sub">Most-upvoted comments, the most prolific commenters, and the most-removed users (${ctx.span.from} → ${ctx.span.to}).</div>
         </div>
         <input id="cmtsHubSearch" class="input" type="search" placeholder="Filter text or user…" value="${esc(state.query)}" />
       </div>
@@ -49,7 +49,7 @@ export function createCommentsView(ctx, nav) {
         <div class="kpi-tile"><div class="kpi-label">Span Comments</div><div class="kpi-val">${fmtInt(spanCmts)}</div><div class="kpi-note">${days.length}d selected · ${fmtInt(Math.round(spanCmts / Math.max(1, days.length)))}/day</div></div>
         <div class="kpi-tile"><div class="kpi-label">Span Removals</div><div class="kpi-val" style="color:var(--rose)">${fmtInt(spanRems)}</div><div class="kpi-note">${((100 * spanRems) / Math.max(1, spanCmts)).toFixed(2)}% of span comments</div></div>
         <div class="kpi-tile"><div class="kpi-label">Span Nukes</div><div class="kpi-val" style="color:var(--rose)">${fmtInt(spanNukes)}</div><div class="kpi-note">thread/user wipe actions</div></div>
-        <div class="kpi-tile"><div class="kpi-label">Fast Vote-Bombs (≤75m)</div><div class="kpi-val" style="color:var(--violet)">${fmtInt(spanSpikes.length)}</div><div class="kpi-note">single-cycle ≥+30 pt jumps</div></div>
+        <div class="kpi-tile"><div class="kpi-label">Top-Scoring Comment</div><div class="kpi-val" style="color:var(--amber)">${fmtInt(spanTop[0]?.score || 0)}</div><div class="kpi-note">${spanTop[0] ? esc(spanTop[0].author) + " · " + spanTop[0].day : "—"}</div></div>
       </div>
 
       <div class="card" style="margin-bottom:14px">
@@ -315,82 +315,27 @@ export function createCommentsView(ctx, nav) {
           </tr>`,
         });
       } else {
-        const list = spanSpikes.filter(
-          (sp) => !q || (sp.snippet || "").toLowerCase().includes(q) || (sp.author || "").toLowerCase().includes(q)
-        );
-        b.innerHTML = `
-          <div style="background:var(--surface-2);border:1px solid var(--border);border-radius:8px;padding:10px 12px;margin-bottom:12px;font-size:12px;line-height:1.5;color:var(--ink-soft)">
-            <b style="color:var(--ink)">Fast Comment Vote-Bombs:</b> Comments jumping <b>≥+30 pts inside a single ≤75m crawl cycle</b>.
-            A typical organic comment gains ~<b>3.5 pts/hr</b>; outliers below jump <b>10×–100× faster than normal</b> — especially suspect when occurring inside small threads (top-left of scatter plot).
-          </div>
-          <div class="chart-box-sm" style="margin-bottom:14px"><canvas id="spikeScatterChart"></canvas></div>
-          <div id="spikesList"></div>
-          <div id="spikesSentinel" class="scroll-sentinel">Loading more vote-bombs…</div>
-        `;
-
-        renderChart("spikeScatterChart", {
-          type: "scatter",
-          data: {
-            datasets: [
-              {
-                label: "Fast Comment Vote-Bombs (Jump +pts vs Thread Size)",
-                data: list.slice(0, 150).map((sp) => ({
-                  x: sp.thread_comments || 0,
-                  y: sp.delta_score,
-                  author: sp.author,
-                  dt: sp.dt_min,
-                  mult: sp.vel_mult || Math.round(sp.vel_hr / 3.5),
-                  after: sp.score_after,
-                })),
-                backgroundColor: "rgba(167, 139, 250, 0.72)",
-                borderColor: "#c4b5fd",
-                pointRadius: 4.5,
-              },
-            ],
-          },
-          options: {
-            responsive: true,
-            maintainAspectRatio: false,
-            animation: { duration: 180 },
-            plugins: {
-              legend: { labels: { color: "#b5c0d2", font: { family: "'IBM Plex Mono', monospace", size: 10.5 }, boxWidth: 10 } },
-              tooltip: {
-                callbacks: {
-                  label: (c) => {
-                    const d = c.raw;
-                    return `${d.author}: +${d.y} pts in ${d.dt}m (${d.mult}× normal, ended at ${d.after} pts) in ${d.x}-cmt thread`;
-                  },
-                },
-              },
-            },
-            scales: {
-              x: { title: { display: true, text: "Total Comments in Thread", color: "#79879e", font: { size: 10 } }, grid: { color: "rgba(35,45,63,0.5)" }, ticks: { color: "#79879e", font: { family: "'IBM Plex Mono', monospace", size: 10 } } },
-              y: { title: { display: true, text: "Single-Cycle Vote Jump (+pts)", color: "#79879e", font: { size: 10 } }, grid: { color: "rgba(35,45,63,0.5)" }, ticks: { color: "#79879e", font: { family: "'IBM Plex Mono', monospace", size: 10 } } },
-            },
-          },
-        });
-
+        const list = [...spanTop]
+          .sort((a, b) => b.score - a.score)
+          .filter((c) => !q || (c.text || "").toLowerCase().includes(q) || (c.author || "").toLowerCase().includes(q));
+        b.innerHTML = `<div id="topCmtList"></div><div id="topCmtSentinel" class="scroll-sentinel">Loading more…</div>`;
         mountInfiniteList({
-          targetEl: b.querySelector("#spikesList"),
-          sentinelEl: b.querySelector("#spikesSentinel"),
+          targetEl: b.querySelector("#topCmtList"),
+          sentinelEl: b.querySelector("#topCmtSentinel"),
           statusEl,
           items: list,
           pageSize: 30,
-          emptyHtml: '<div class="muted" style="padding:14px">No matching vote-bombs in selected date range.</div>',
-          renderItem: (sp) => {
-            const mult = sp.vel_mult || (sp.vel_hr / 3.5).toFixed(1);
-            const tStr = sp.t1_ms ? new Date(sp.t1_ms).toISOString().slice(11, 16) + " UTC" : "";
-            return `<div class="evidence-item">
+          emptyHtml: '<div class="muted" style="padding:14px">No comments in the selected date range.</div>',
+          renderItem: (c) => `<div class="evidence-item">
               <div class="evidence-meta">
-                ${authorHtml(sp.author, sp.tier)}
-                <span class="sig-pill sig-vote">+${sp.delta_score} pts in ${sp.dt_min}m (${sp.vel_hr}/hr · ${mult}× normal)</span>
-                ${sp.is_sticky_post ? '<span class="sig-pill sig-power">sticky (extreme)</span>' : '<span class="sig-pill sig-mod">non-sticky</span>'}
-                <span class="mono muted">${sp.score_before} → <b>${sp.score_after} pts</b> · ${sp.day} ${tStr} · ${fmtInt(sp.thread_comments || 0)}-cmt thread</span>
-                <span class="post-link muted" data-post-id="${sp.post_id}" data-post-uuid="${esc(sp.post_uuid || "")}" data-post-month="${sp.month}">on: ${esc(sp.post_title)}</span>
+                <span class="sig-pill sig-power">${fmtInt(c.score)} pts</span>
+                ${authorHtml(c.author, c.tier)}
+                <span class="mono muted">${c.day}</span>
+                ${c.is_sticky_post ? '<span class="pill pill-modpet" title="Thread was observed stickied">sticky thread</span>' : ""}
+                <span class="post-link muted" data-post-id="${c.post_id}" data-post-uuid="${esc(c.post_uuid || "")}" data-post-month="${c.month}">on: ${esc(c.post_title)}</span>
               </div>
-              ${sp.snippet ? `<div class="evidence-text">${esc(sp.snippet)}</div>` : ""}
-            </div>`;
-          },
+              <div class="evidence-text">${esc(c.text)}</div>
+            </div>`,
         });
       }
     };

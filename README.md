@@ -8,17 +8,19 @@ Static forensic explorer for scraped **patriots.win** post, comment, sticky, and
 
 ## What It Covers
 
-- **Overview & Shift Analysis:** Corpus summary, editorial sticky concentration (Herfindahl-Hirschman Index), and hourly sticky/posting shift heatmaps.
-- **Macro Trends:** Weekly comment volume, active participants, score trajectories, and participant turnover (new vs. returning vs. departed).
-- **Timespan Explorer:** Date-range and single-day activity inspector with automatic hourly/daily/weekly granularity, jog controls, top posts, and most-commented threads.
-- **Narrative Pulse:** Daily keyword and topic volume heatmaps normalized against total daily activity.
-- **Burners & Walkaways:** Account lifecycle breakdown separating mod removals/nukes, automod filters, silent departures, and surging new accounts.
-- **Bots, Repeaters, Snipers & Shills:** Algorithmic detection of flat 24/7 cadence, copy-paste repetition, fast post/sticky sniping, and single-domain / `@handle` / topic promotion.
-- **Vote Irregularities:** Silent score boosts (compared against sticky vs. non-sticky baselines), flat-discussion score jumps, and fast comment vote spikes.
-- **Domains & X Handles:** External link domains and extracted X/Twitter `@handles` ranked by volume, sticky rate, and submitter concentration.
-- **User Directory:** Sortable, filterable directory of all profiled accounts (`≥ 5` comments or `≥ 2` posts) with taxonomy badges, estimated timezone, 24-hour clock, and weekly activity sparklines.
-- **Top & Viral Comments:** Daily comment/removal charts, top commenters, removal-rate audits by account age, and fast comment vote-bomb scatter plots.
-- **Evidence Drawer:** Slide-over dossier for any user or post, showing circadian activity, top/removed comments, score-vs-comment trajectories, and thread comments.
+The archive is scraped hourly and sticky flags are only partially observed, so every view is built on signals the scrape captures reliably: exact comment/post timestamps, comment text, reply threading, removal status, and medians over many hourly snapshots. Sticky counts are shown as lower bounds.
+
+- **Overview:** Corpus summary, daily activity chart, and a Key Findings panel linking into the views below.
+- **Macro Trends / Timespan Explorer:** Weekly volume, participants, scores and turnover; date-range and single-day inspector.
+- **Sticky Economy:** What a sticky is worth (stickied vs. never-stickied score curves for posts that started small), when mods pick posts, repost races (whose copy of a contested story gets stickied), the modpet ledger, and weekly sticky concentration.
+- **Moderation:** Removal mix over time (filter / mod / nuke / self-delete), removal rates by who is being replied to, nuke events, most-removed threads, and removal by account age.
+- **Campaigns & Evasion:** Identical comment scripts posted by many accounts (raids vs. shared memes), ban-evasion chains linked by shared scripts and vocabulary, and auto-generated usernames.
+- **User Directory / Bots & Shills / Burners & Walkaways:** Taxonomy badges (power, mod, modpet, bot, shill, troll, burner, campaign, chain), 24/7 cadence, copy-paste repeaters, /new snipers, single-source shills, and account lifecycles.
+- **Community Health:** Newcomer retention cohorts, voice concentration, most-replied-to users, and two-way conversation pairs.
+- **Threads & Scores:** Score-by-age curves per content type, thread lifespans, the early-comment advantage, and thread depth.
+- **Domains & X Handles:** Link sources ranked by volume and submitter concentration, plus rising and fading sources month over month.
+- **Top Comments / Narrative Pulse:** Most-upvoted comments, top commenters, most-removed users; daily topic volume heatmaps.
+- **Evidence Drawer:** Slide-over dossier for any user or post.
 
 ## Architecture
 
@@ -26,9 +28,10 @@ Everything under `docs/` is static and served directly by GitHub Pages:
 
 ```text
 build.py                  # Orchestrates analysis and shard generation
-pipeline/
-  forensics.py            # Author scoring, taxonomy, narratives, vitality, vote anomalies
-  shard_db.py             # Builds indexed monthly SQLite shards
+forensics/
+  metrics.py              # Author scoring, taxonomy, narratives, vitality
+  insights.py             # Sticky economy, moderation, campaigns, community, thread dynamics
+  shards.py               # Builds indexed monthly SQLite shards
 docs/
   index.html              # Single-page app shell
   css/styles.css          # Dark theme & layout
@@ -41,12 +44,17 @@ docs/
   vendor/sql.js-httpvfs/  # Vendored HTTP Range-Request SQLite WASM worker
   data/
     core.json             # Initial boot manifest (calendar, totals, weekly vitality)
-    ops.json              # Moderators, vote anomalies, shift heatmap
+    ops.json              # Moderators, removal sources, removal by account age
+    sticky.json           # Sticky Economy (value curves, races, ledger)
+    moderation.json       # Moderation view
+    campaigns.json        # Scripts, campaigns, evasion chains, generated names
+    community.json        # Retention, concentration, reply pairs
+    dynamics.json         # Score curves, thread timing, early advantage
     narratives.json       # Daily narrative pulse series
     domains.json          # Domains & X handle tables
     posts_hub.json        # Indexed notable posts
     authors/
-      table.bin           # Binary Struct-of-Arrays user table (PDW1) + 4-bit sparklines
+      table.bin           # Binary Struct-of-Arrays user table (PDW2) + 4-bit sparklines
       reasons.json        # Flagged-user forensic reason strings
       by_hash/00..3f.json # 64 hash buckets for full single-user profiles
     author_top/           # 64 hash buckets for per-user top/removed comments & posts

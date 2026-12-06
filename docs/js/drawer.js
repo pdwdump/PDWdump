@@ -93,11 +93,29 @@ export async function openAuthorDrawer(authorName) {
     { label: "Shill / Source", val: prof.shill_score, cls: "sig-shill", reasons: prof.shill_reasons },
     { label: "Burner / Churn", val: prof.burner_score, cls: "sig-vote", reasons: prof.burner_reasons },
     { label: "Editorial / VIP", val: prof.power_score, cls: "sig-power", reasons: prof.power_reasons },
-    { label: "Vote Anomalies", val: prof.vote_score, cls: "sig-vote", reasons: prof.vote_reasons },
   ];
 
+  // Insight-derived evidence (repost races, raid scripts, evasion chains)
+  const insightReasons = [];
+  if (prof.later_attempts) {
+    insightReasons.push({
+      tag: "Reposts",
+      cls: "sig-power",
+      text: `reposted ${fmtInt(prof.later_attempts)} stories someone else posted first; got the sticky over a live original ${fmtInt(prof.later_wins)}×`,
+    });
+  }
+  if (prof.passed_over) {
+    insightReasons.push({ tag: "Reposts", cls: "sig-power", text: `posted first ${fmtInt(prof.passed_over)}× but the sticky went to a later repost` });
+  }
+  if (prof.campaigns?.length) {
+    insightReasons.push({ tag: "Campaign", cls: "sig-mod", text: `posted raid script(s) shared across accounts (campaign #${prof.campaigns.map((c) => c + 1).join(", #")})` });
+  }
+  if (prof.chain != null) {
+    insightReasons.push({ tag: "Chain", cls: "sig-mod", text: `link in ban-evasion chain #${prof.chain + 1} (see Campaigns & Evasion)` });
+  }
+
   const allReasons = [
-    ...(prof.shadow_reasons || []).map((r) => ({ tag: "Shadow", cls: "sig-vote", text: r })),
+    ...insightReasons,
     ...scoreCards.flatMap((s) => (s.reasons || []).map((r) => ({ tag: s.label.split(" ")[0], cls: s.cls, text: r }))),
   ];
 
@@ -152,7 +170,7 @@ export async function openAuthorDrawer(authorName) {
       </div>
       <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
         <div>${weekStripHtml(prof.weekly, ctxRef.manifest.weeks)}</div>
-        <div class="mono muted" style="font-size:11px">${prof.sticky_snipes ? `${prof.sticky_snipes} sticky snipes (<120s) · ` : ""}${prof.dup_pct ? `${prof.dup_pct}% repeat text` : ""}</div>
+        <div class="mono muted" style="font-size:11px">${prof.fast_cmts ? `${prof.fast_cmts} comments <60s after posting · ` : ""}${prof.dup_pct ? `${prof.dup_pct}% repeat text` : ""}</div>
       </div>
     </div>
 
@@ -534,11 +552,6 @@ export async function openPostDrawer(postInfo) {
         '<div class="muted mono" style="padding:36px 0;text-align:center;font-size:12px">No time-series snapshots retained for this post (below score/flag threshold).</div>';
     }
 
-    const spikesRows = await dbh.query(
-      `SELECT comment_id, author, score_before, score_after, delta_score, (t1_ms - t0_ms)/60000.0 AS dt_min
-       FROM comment_spikes WHERE post_id = ? ORDER BY delta_score DESC LIMIT 20`,
-      [postInfo.id]
-    );
     const cmtsRows = await dbh.query(
       `SELECT id, author, score, created_ms, is_removed, removal_source, is_moderator, raw_content
        FROM comments
@@ -551,27 +564,8 @@ export async function openPostDrawer(postInfo) {
     const bytesAfter = await dbh.getBytesRead();
     const deltaBytes = Math.max(0, bytesAfter - bytesBefore);
     shardNote.textContent = dbh.mode === "range" ? `HTTP Range (${fmtBytes(deltaBytes || bytesAfter)})` : "loaded (full)";
-    status.textContent = `${snapRows.length} snaps · ${spikesRows.length} spikes · ${cmtsRows.length} cmts`;
+    status.textContent = `${snapRows.length} snaps · ${cmtsRows.length} cmts`;
     out.innerHTML = `
-      ${
-        spikesRows.length
-          ? `<div class="kpi-label" style="margin:6px 0">Fast Comment Vote-Bombs (${spikesRows.length})</div>
-             <div class="table-wrap" style="margin-bottom:12px"><table class="data">
-               <thead><tr><th>Author</th><th class="num">Before</th><th class="num">After</th><th class="num">Δ Score</th><th class="num">Window</th></tr></thead>
-               <tbody>${spikesRows
-                 .map(
-                   (sp) => `<tr>
-                     <td><span class="author-link" data-author="${esc(sp.author)}">${esc(sp.author)}</span></td>
-                     <td class="num">${sp.score_before}</td>
-                     <td class="num">${sp.score_after}</td>
-                     <td class="num"><span class="sig-pill sig-vote">+${sp.delta_score}</span></td>
-                     <td class="num">${Math.max(1, Math.round(sp.dt_min))}m</td>
-                   </tr>`
-                 )
-                 .join("")}</tbody>
-             </table></div>`
-          : ""
-      }
       <div class="kpi-label" style="margin:6px 0">Thread Comments (${cmtsRows.length} shown — mods, removals &amp; top-scored)</div>
       ${
         cmtsRows.length

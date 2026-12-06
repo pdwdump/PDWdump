@@ -31,7 +31,7 @@ export function createDailyView(ctx, nav) {
     from: default7dFrom,
     to: latestDay,
     pickerMonth: latestDay ? latestDay.slice(0, 7) : months[0],
-    tab: "top_posts", // top_posts | most_discussed | stickies | top_comments | anomalies | removals
+    tab: "top_posts", // top_posts | most_discussed | stickies | top_comments | removals
     query: "",
   };
 
@@ -44,7 +44,6 @@ export function createDailyView(ctx, nav) {
       { key: "most_discussed", label: "Most Comments" },
       { key: "stickies", label: "Stickies" },
       { key: "top_comments", label: "Top Comments" },
-      { key: "anomalies", label: "Vote Anomalies" },
       { key: "removals", label: "Removals & Bans" },
     ];
   }
@@ -126,6 +125,9 @@ export function createDailyView(ctx, nav) {
     const totRems = spanDays.reduce((s, d) => s + d.removals, 0);
     const totNukes = spanDays.reduce((s, d) => s + d.nukes, 0);
     const totBanned = spanDays.reduce((s, d) => s + (d.banned_users || 0), 0);
+    // Bans are only inferred after an account has been dark >=10 days, so recent spans can't be judged yet.
+    const daysToEnd = Math.round((Date.parse(latestDay) - Date.parse(state.to)) / 86400000);
+    const banPending = daysToEnd < 10;
 
     const ym = state.pickerMonth;
     const y = Number(ym.slice(0, 4));
@@ -215,7 +217,7 @@ export function createDailyView(ctx, nav) {
               <div class="kpi-tile"><div class="kpi-label">Comments</div><div class="kpi-val">${fmtInt(totCmts)}</div><div class="kpi-note">${fmtInt(Math.round(totCmts / Math.max(1, spanDays.length)))}/day</div></div>
               <div class="kpi-tile"><div class="kpi-label">Stickies</div><div class="kpi-val" style="color:var(--amber)">${fmtInt(totStickies)}</div><div class="kpi-note">${(totStickies / Math.max(1, spanDays.length)).toFixed(1)}/day</div></div>
               <div class="kpi-tile"><div class="kpi-label">Cmts Removed</div><div class="kpi-val" style="color:var(--rose)">${fmtInt(totRems)}</div><div class="kpi-note">${fmtInt(totNukes)} nuked</div></div>
-              <div class="kpi-tile"><div class="kpi-label">Users Banned</div><div class="kpi-val" style="color:var(--rose)">${fmtInt(totBanned)}</div><div class="kpi-note">banned or muzzled</div></div>
+              <div class="kpi-tile" title="Accounts whose last activity fell in this span and whose final comments were nuked, mod-removed or auto-filtered"><div class="kpi-label">Accounts Ended</div><div class="kpi-val" style="color:var(--rose)">${banPending && !totBanned ? "—" : fmtInt(totBanned)}</div><div class="kpi-note">${banPending ? "too recent: bans show after 10 dark days" : "last seen here, then banned/muzzled"}</div></div>
             </div>
           </div>
         </div>
@@ -321,16 +323,12 @@ export function createDailyView(ctx, nav) {
       .flatMap((d) => (d.banned_users || []).map((u) => ({ ...u, day: d.day })))
       .filter((u) => matchText(u.author));
 
-    const spanSilent = (rOps.silent_boosts || []).filter((p) => inLocalSpan(p.day) && matchText(p.title, p.author));
-    const spanFlat = (rOps.flat_jumps || []).filter((p) => inLocalSpan(p.day) && matchText(p.title, p.author));
-    const spanSpikes = (rOps.fast_comment_spikes || []).filter((sp) => inLocalSpan(sp.day) && matchText(sp.snippet, sp.author, sp.post_title));
 
     const tabs = [
       { key: "top_posts", label: `Top Posts (${topPosts.length})` },
       { key: "most_discussed", label: `Most Comments (${mostDiscussed.length})` },
       { key: "stickies", label: `Stickies (${allStickies.length})` },
       { key: "top_comments", label: `Top Comments (${allTopCmts.length})` },
-      { key: "anomalies", label: `Vote Anomalies (${spanSilent.length + spanFlat.length + spanSpikes.length})` },
       { key: "removals", label: `Removals & Bans (${allRemovals.length} · ${allBannedUsers.length} users)` },
     ];
 
@@ -503,36 +501,6 @@ export function createDailyView(ctx, nav) {
           <div class="evidence-text">${esc(c.text)}</div>
         </div>`,
       });
-    } else if (state.tab === "anomalies") {
-      statusEl.textContent = `${spanSilent.length} silent · ${spanFlat.length} flat jumps · ${spanSpikes.length} vote-bombs`;
-      tb.innerHTML = `
-        <div class="kpi-label" style="margin-bottom:6px">Silent Boosts &amp; Flat-Discussion Jumps (${spanSilent.length + spanFlat.length})</div>
-        ${
-          spanSilent.length + spanFlat.length
-            ? `<div class="table-wrap" style="margin-bottom:14px"><table class="data">
-                <thead><tr><th>Post</th><th>User</th><th class="num">Date</th><th class="num">Peak Score</th><th class="num">Cmts</th><th class="num">Flat Jump</th></tr></thead>
-                <tbody>${[...spanSilent, ...spanFlat].slice(0, 60).map((p) => `<tr class="clickable" data-post-id="${p.id}" data-post-uuid="${esc(p.uuid || "")}" data-post-month="${p.month}">
-                  <td><span class="post-link">${esc(p.title)}</span></td>
-                  <td>${authorHtml(p.author, p.tier)}</td>
-                  <td class="num muted">${p.day}</td>
-                  <td class="num"><span class="sig-pill sig-vote">${fmtInt(p.peak_score)}</span></td>
-                  <td class="num">${fmtInt(p.peak_comments)}</td>
-                  <td class="num">${p.flat_jump_score ? `+${p.flat_jump_score} (${p.flat_jump_dt_min}m)` : "silent boost"}</td>
-                </tr>`).join("")}</tbody>
-              </table></div>`
-            : `<div class="muted" style="margin-bottom:12px">No post-level vote outliers in this timespan.</div>`
-        }
-        <div class="kpi-label" style="margin-bottom:6px">Fast Comment Vote-Bombs (${spanSpikes.length})</div>
-        ${spanSpikes.slice(0, 30).map((sp) => `<div class="evidence-item">
-          <div class="evidence-meta">
-            ${authorHtml(sp.author, sp.tier)}
-            <span class="sig-pill sig-vote">+${sp.delta_score} pts in ${sp.dt_min}m (${sp.vel_hr}/hr)</span>
-            <span class="mono muted">${sp.day}</span>
-            <span class="post-link muted" data-post-id="${sp.post_id}" data-post-uuid="${esc(sp.post_uuid || "")}" data-post-month="${sp.month}">on: ${esc(sp.post_title)}</span>
-          </div>
-          ${sp.snippet ? `<div class="evidence-text">${esc(sp.snippet)}</div>` : ""}
-        </div>`).join("") || '<div class="muted">No fast comment vote-bombs in this timespan.</div>'}
-      `;
     } else {
       statusEl.textContent = `${allBannedUsers.length} users banned/muzzled · ${allRemovals.length} notable comment removals`;
       const usersHtml = allBannedUsers.length

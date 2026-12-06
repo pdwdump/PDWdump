@@ -39,9 +39,7 @@ export function createBurnersView(ctx, nav) {
           a.burner_score >= 30 ||
           a.burner_rank >= 15 ||
           a.tier === "burner" ||
-          a.tier === "shadow" ||
-          (a.tags || []).includes("burner") ||
-          (a.tags || []).includes("shadow"))
+          (a.tags || []).includes("burner"))
     );
 
     el.innerHTML = `
