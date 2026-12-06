@@ -1009,17 +1009,23 @@ class ForensicAnalyzer:
             pl = sorted(a_posts.get(a, []))
             if len(pl) >= 30:
                 b15 = b1 = bm = 0
+                fast: list[int] = []
                 for (t0, l0, _m0), (t1, l1, m1) in zip(pl, pl[1:]):
                     if l0 == l1:
                         continue
                     dt = t1 - t0
                     if dt < 15_000:
                         b15 += 1
+                        fast.append(dt)
                         bm += 1 if m1 else 0
                         if dt < 1_000:
                             b1 += 1
                 sig["batch_posts"], sig["batch_1s"] = b15, b1
                 sig["batch_media"] = bm / b15 if b15 else 0.0
+                if len(fast) >= 20:
+                    fast.sort()
+                    sig["batch_med_s"] = fast[len(fast) // 2] / 1000.0
+                    sig["batch_iqr_s"] = (fast[3 * len(fast) // 4] - fast[len(fast) // 4]) / 1000.0
             out[a] = sig
         return out
 
@@ -1331,12 +1337,19 @@ class ForensicAnalyzer:
                 bot_score += 55
                 bot_reasons.append(f"{b1} posts submitted <1s after the previous one (scripted submission)")
             elif b15 >= 50 and b15 >= 0.08 * posts_n:
-                if bmed < 0.5:
-                    bot_score += 38
-                    bot_reasons.append(f"batch-posts links: {b15} posts <15s apart ({int(round(100*b15/max(1,posts_n)))}% of posts)")
+                # Distinct submissions a few seconds apart, over and over, with near-constant spacing are
+                # scripted: a person picking files/links and typing titles can't hold a ~2s +/- 0.5s cadence.
+                b_med, b_iqr = cs.get("batch_med_s"), cs.get("batch_iqr_s")
+                what = "uploads" if bmed >= 0.5 else "link posts"
+                pct = int(round(100 * b15 / max(1, posts_n)))
+                if b_med is not None and b_med <= 5.0 and b_iqr is not None and b_iqr <= 2.0:
+                    bot_score += 55
+                    bot_reasons.append(
+                        f"scripted batch posting: {b15} {what} ({pct}% of posts) fired {b_med:.1f}s apart (±{b_iqr / 2:.1f}s)"
+                    )
                 else:
-                    bot_score += 14
-                    bot_reasons.append(f"rapid image dumps: {b15} uploads <15s apart")
+                    bot_score += 38
+                    bot_reasons.append(f"batch posting: {b15} {what} <15s apart ({pct}% of posts)")
 
             # 5. Extreme daily velocity combined with mechanical clock or copy-paste
             if cmts_per_day >= 65 and active_days >= 5 and (max_sleep_gap <= 3 or dup_pct >= 20):
