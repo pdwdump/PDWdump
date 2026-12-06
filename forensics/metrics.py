@@ -261,7 +261,7 @@ def author_bucket_id(author: str) -> str:
     h = 5381
     for ch in author:
         h = ((h * 33) + ord(ch)) & 0xFFFFFFFF
-    return f"{h & 0x3F:02x}"  # '00'..'3f' (64 small buckets ~45 KB gz each)
+    return f"{h & 0x1FF:03x}"  # '000'..'1ff': 512 buckets so one drawer lookup fetches ~1/512 of the data
 
 
 def _day_str(ms: int) -> str:

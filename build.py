@@ -20,8 +20,8 @@ from pathlib import Path
 
 from forensics import DEFAULT_OUT_DIR, DEFAULT_SOURCE_DB
 from forensics.insights import InsightBuilder
-from forensics.metrics import ForensicAnalyzer
-from forensics.shards import build_monthly_shard
+from forensics.metrics import ForensicAnalyzer, author_bucket_id
+from forensics.shards import SHARD_EXT, build_monthly_shard
 
 
 def _month_bounds_ms(ym: str) -> tuple[int, int]:
@@ -161,10 +161,8 @@ def _write_table_bin(path: Path, all_by_vol: list[dict], n_weeks: int) -> int:
 
 
 def _djb2_bucket(name: str) -> str:
-    h = 5381
-    for ch in name:
-        h = ((h * 33) + ord(ch)) & 0xFFFFFFFF
-    return f"{h & 0x3F:02x}"
+    # Same hash as the frontend's authorHashBucket() and metrics.author_bucket_id()
+    return author_bucket_id(name)
 
 
 def _build_x_rundowns(posts: dict, tier_of: dict[str, str], min_posts: int = 3) -> dict[str, dict]:
@@ -289,7 +287,7 @@ def main() -> None:
     if rebuild:
         print(f"Building {len(rebuild)} of {len(months)} trimmed monthly SQLite shards: {', '.join(sorted(rebuild))}")
     for ym in months:
-        p = db_dir / f"{ym}.sqlite"
+        p = db_dir / f"{ym}{SHARD_EXT}"
         if ym in rebuild or not p.exists() and not args.skip_shards:
             ts = time.time()
             s_ms, e_ms = _month_bounds_ms(ym)
@@ -302,12 +300,12 @@ def main() -> None:
                 flagged_post_ids=analyzer.flagged_post_ids_by_month.get(ym),
             )
             print(
-                f"  {ym}.sqlite: {meta['size_bytes']/1e6:5.1f} MB | "
+                f"  {ym}{SHARD_EXT}: {meta['size_bytes']/1e6:5.1f} MB | "
                 f"posts={meta['posts']:,} snaps={meta['post_snapshots']:,} "
                 f"cmts={meta['comments']:,} ({time.time()-ts:.1f}s)"
             )
         else:
-            meta = {"month": ym, "path": f"data/db/{ym}.sqlite", "size_bytes": p.stat().st_size if p.exists() else 0}
+            meta = {"month": ym, "path": f"data/db/{ym}{SHARD_EXT}", "size_bytes": p.stat().st_size if p.exists() else 0}
         # When the shard was built: posts newer than this aren't in it yet (shown by the post drawer)
         meta["built_ms"] = int(p.stat().st_mtime * 1000) if p.exists() else 0
         shard_meta.append(meta)
@@ -389,7 +387,9 @@ def main() -> None:
             reasons_map[a["author"]] = [br, sr, lr]
     json_bytes += _write_json(authors_dir / "reasons.json", reasons_map)
 
-    # 64 hash buckets for single-user drawer lookups (~95 KB raw / ~12 KB gz each)
+    # 512 hash buckets for single-user drawer lookups (~20 KB raw each)
+    if (authors_dir / "by_hash").exists():
+        shutil.rmtree(authors_dir / "by_hash")
     hash_buckets: dict[str, dict[str, dict]] = {}
     for a in compact_authors:
         bk = _djb2_bucket(a["author"])
@@ -397,7 +397,7 @@ def main() -> None:
     for bk, bmap in hash_buckets.items():
         json_bytes += _write_json(authors_dir / "by_hash" / f"{bk}.json", bmap)
 
-    # @X handle rundowns, hashed into 64 buckets (lower-cased handle) for the in-app handle drawer
+    # @X handle rundowns, hashed into 512 buckets (lower-cased handle) for the in-app handle drawer
     tier_of = {a["author"]: a.get("tier", "regular") for a in authors}
     x_runs = _build_x_rundowns(analyzer.posts, tier_of)
     x_buckets: dict[str, dict[str, dict]] = {}
@@ -419,8 +419,7 @@ def main() -> None:
     # Clean old 1-char author_top buckets before writing 64 small 2-char buckets
     at_dir = args.out / "author_top"
     if at_dir.exists():
-        for old_f in at_dir.glob("?.json"):
-            old_f.unlink()
+        shutil.rmtree(at_dir)
     for b_id, bucket_data in exports.get("author_top_buckets", {}).items():
         json_bytes += _write_json(at_dir / f"{b_id}.json", bucket_data)
 

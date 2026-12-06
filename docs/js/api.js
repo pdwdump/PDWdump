@@ -83,7 +83,7 @@ export function authorHashBucket(name) {
   for (let i = 0; i < name.length; i++) {
     h = ((h * 33) + name.charCodeAt(i)) >>> 0;
   }
-  return (h & 0x3f).toString(16).padStart(2, "0");
+  return (h & 0x1ff).toString(16).padStart(3, "0"); // 512 buckets; must match metrics.author_bucket_id
 }
 
 const TAG_BITS = [
@@ -364,11 +364,16 @@ async function initSqlJsEngine() {
   return sqlJsPromise;
 }
 
+// Monthly SQLite shard URL (".sqlite.png" so GitHub Pages serves it uncompressed; see forensics/shards.py)
+export function shardUrl(ym) {
+  return `data/db/${ym}.sqlite.png`;
+}
+
 export async function loadMonthDb(ym, onProgress) {
   if (sqlDbCache.has(ym)) return sqlDbCache.get(ym);
   const p = (async () => {
     const SQL = await initSqlJsEngine();
-    const url = `data/db/${ym}.sqlite`;
+    const url = shardUrl(ym);
     const res = await fetch(url);
     if (!res.ok) throw new Error(`HTTP ${res.status} loading ${url}`);
 
@@ -405,15 +410,22 @@ export async function loadMonthDb(ym, onProgress) {
 export async function openMonthDbRange(ym, onProgress) {
   if (sqlRangeCache.has(ym)) return sqlRangeCache.get(ym);
   const p = (async () => {
-    const relUrl = `data/db/${ym}.sqlite`;
+    const relUrl = shardUrl(ym);
+    // Verify real byte ranges: a 206 whose first bytes are the SQLite header. (A server that
+    // compresses before ranging, or ignores Range, would otherwise force a full download.)
     let supportsRanges = false;
     try {
-      const headRes = await fetch(relUrl, { method: "HEAD" });
-      if (headRes.ok) {
-        const ar = (headRes.headers.get("accept-ranges") || "").toLowerCase();
-        supportsRanges = ar.includes("bytes");
+      const probe = await fetch(relUrl, { headers: { Range: "bytes=0-99" }, cache: "no-store" });
+      const enc = (probe.headers.get("content-encoding") || "").toLowerCase();
+      if (probe.status === 206 && (!enc || enc === "identity")) {
+        const head = new Uint8Array(await probe.arrayBuffer());
+        addSessionBytes(head.byteLength);
+        supportsRanges = head.length >= 16 && new TextDecoder().decode(head.subarray(0, 15)) === "SQLite format 3";
+      } else {
+        probe.body?.cancel();
       }
     } catch {}
+    if (!supportsRanges) console.warn(`HTTP Range unavailable for ${relUrl}; downloading the whole shard`);
 
     if (supportsRanges) {
       try {

@@ -50,17 +50,20 @@ docs/
     campaigns.json        # Scripts, campaigns, evasion chains, generated names
     community.json        # Retention, concentration, reply pairs
     dynamics.json         # Score curves, thread timing, early advantage
-    x/00..3f.json         # @X handle rundowns (posts linking each handle) for the handle drawer
+    x/000..1ff.json       # @X handle rundowns (posts linking each handle) for the handle drawer
     narratives.json       # Daily narrative pulse series
     domains.json          # Domains & X handle tables
     posts_hub.json        # Indexed notable posts
     authors/
       table.bin           # Binary Struct-of-Arrays user table (PDW3) + 4-bit sparklines
       reasons.json        # Flagged-user forensic reason strings
-      by_hash/00..3f.json # 64 hash buckets for full single-user profiles
-    author_top/           # 64 hash buckets for per-user top/removed comments & posts
+      by_hash/000..1ff.json # 512 hash buckets for full single-user profiles
+    author_top/           # 512 hash buckets for per-user top/removed comments & posts
     days/YYYY-MM-DD.json  # Per-day Timespan Explorer shards
-    db/YYYY-MM.sqlite     # Indexed monthly SQLite shards (queried via HTTP Range requests)
+    db/YYYY-MM.sqlite.png # Monthly SQLite shards, queried page-by-page via HTTP Range requests.
+                          # ".png" because GitHub Pages gzips other types and then applies byte
+                          # ranges to the compressed stream; images are served uncompressed.
+                          # Comments are clustered by thread so a thread is a few contiguous reads.
 ```
 
 ### Bandwidth Design
@@ -83,8 +86,8 @@ python3 build.py --db /path/to/patriots.db --skip-shards
 # Routine update: JSON + only the current month's SQLite shard (keeps git history small)
 python3 build.py --db /path/to/patriots.db --shards latest
 
-# Serve locally
-python3 -m http.server -d docs 8090
+# Serve locally (with HTTP Range support, like GitHub Pages)
+python3 serve.py
 ```
 
 Then open <http://localhost:8090>.

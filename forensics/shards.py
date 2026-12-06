@@ -15,6 +15,11 @@ from . import (
     POST_SNAP_MIN_PEAK_SCORE,
 )
 
+# Shards are served as ".sqlite.png": GitHub Pages gzips most types (incl. octet-stream) and then
+# applies HTTP Range offsets to the *compressed* stream, which breaks page-level SQLite reads.
+# Images are served uncompressed, so byte ranges map 1:1 onto the database file.
+SHARD_EXT = ".sqlite.png"
+
 SHARD_SCHEMA = """
 CREATE TABLE posts (
     id                 INTEGER PRIMARY KEY,
@@ -52,8 +57,8 @@ CREATE TABLE post_snapshots (
 );
 
 CREATE TABLE comments (
-    id             INTEGER PRIMARY KEY,
-    post_id        INTEGER,
+    id             INTEGER NOT NULL,
+    post_id        INTEGER NOT NULL,
     author         TEXT,
     score          INTEGER,
     score_up       INTEGER,
@@ -67,8 +72,11 @@ CREATE TABLE comments (
     is_moderator   INTEGER,
     is_admin       INTEGER,
     pro_tier       INTEGER,
-    raw_content    TEXT
-);
+    raw_content    TEXT,
+    -- Clustered by thread: a post's comments sit on adjacent pages, so the thread drawer
+    -- reads a few contiguous HTTP Range chunks instead of one 4 KB page per comment.
+    PRIMARY KEY (post_id, id)
+) WITHOUT ROWID;
 
 CREATE TABLE comment_spikes (
     comment_id    INTEGER NOT NULL,
@@ -96,7 +104,6 @@ SHARD_INDEXES = """
 CREATE INDEX idx_posts_created ON posts(created_ms);
 CREATE INDEX idx_posts_author  ON posts(author);
 CREATE INDEX idx_posts_sticky  ON posts(is_stickied) WHERE is_stickied = 1;
-CREATE INDEX idx_comments_post   ON comments(post_id);
 CREATE INDEX idx_comments_author ON comments(author);
 CREATE INDEX idx_comments_rem    ON comments(is_removed) WHERE is_removed = 1;
 CREATE INDEX idx_spikes_post     ON comment_spikes(post_id);
@@ -116,7 +123,7 @@ def build_monthly_shard(
     Returns dict with file path, size_bytes, and row counts.
     """
     out_dir.mkdir(parents=True, exist_ok=True)
-    shard_path = out_dir / f"{ym}.sqlite"
+    shard_path = out_dir / f"{ym}{SHARD_EXT}"
     tmp_path = out_dir / f"{ym}.sqlite.tmp"
     if tmp_path.exists():
         tmp_path.unlink()
@@ -359,7 +366,7 @@ def build_monthly_shard(
     size_bytes = shard_path.stat().st_size
     return {
         "month": ym,
-        "path": f"data/db/{ym}.sqlite",
+        "path": f"data/db/{ym}{SHARD_EXT}",
         "size_bytes": size_bytes,
         "posts": len(post_rows),
         "post_snapshots": len(snap_batch),
