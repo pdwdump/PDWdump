@@ -504,8 +504,10 @@ def main() -> None:
         br = " · ".join(a.get("bot_reasons", []))
         sr = " · ".join(a.get("shill_reasons", []))
         lr = " · ".join(a.get("burner_reasons", []))
-        if br or sr or lr:
-            reasons_map[a["author"]] = [br, sr, lr]
+        # Go-to copy-paste ("Nx: text") for accounts with notable duplicate text
+        rp = f'{a["repeat_count"]}×: {a["repeat_text"]}' if a.get("dup_pct", 0) >= 14 and a.get("repeat_text") else ""
+        if br or sr or lr or rp:
+            reasons_map[a["author"]] = [br, sr, lr, rp]
     json_bytes += _write_json(authors_dir / "reasons.json", reasons_map)
 
     # 512 hash buckets for single-user drawer lookups (~20 KB raw each)

@@ -1645,6 +1645,8 @@ class ForensicAnalyzer:
                 "fast_cmts": fast_n,
                 "fast_rate": fast_rate,
                 "dup_pct": dup_pct,
+                "repeat_text": rep_sample[1] if rep_sample else "",
+                "repeat_count": rep_sample[0] if rep_sample else 0,
                 "removed": rem_n,
                 "nuked": nuke_n,
                 "filter_rem": a_filter_rem[a],

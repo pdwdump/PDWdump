@@ -1146,3 +1146,14 @@ a.emerg-item { text-decoration: none; }
 .emerg-cat { color: var(--muted); font-size: 10.5px; }
 .emerg-surge { color: var(--orange); font-weight: 600; font-size: 12.5px; }
 .emerg-n { color: var(--muted); font-size: 11px; text-align: right; }
+
+.copypasta {
+  display: block;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--ink-soft);
+  background: rgba(255, 255, 255, 0.03);
+  border-left: 2px solid rgba(251, 113, 133, 0.5);
+  padding: 3px 7px;
+  white-space: normal;
+}

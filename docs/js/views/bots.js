@@ -25,7 +25,8 @@ function botsAuthorHtml(a) {
 }
 
 const TABS = [
-  { key: "shills", label: "Domain, @X & Topic Shills", sort: "shill_score" },
+  { key: "shills", label: "Domain & @X Shills", sort: "shill_score" },
+  { key: "topics", label: "Topic Shills", sort: "shill_score" },
   { key: "bots", label: "Bot Signals", sort: "bot_score" },
   { key: "clockwork", label: "Clockwork & Batch Posters", sort: "clock_rank" },
   { key: "repeaters", label: "Copy-Paste Spammers", sort: "dup_pct" },
@@ -43,9 +44,11 @@ const isClockwork = (a) =>
   a.batch_1s >= 20 ||
   (a.batch_posts >= 50 && a.batch_posts >= 0.08 * a.posts);
 
+const isTopic = (a) => (a.shill_target || "").startsWith("Topic:");
+
 export function createBotsView(ctx, nav) {
   const state = {
-    mode: "shills", // shills | bots | clockwork | repeaters | snipers
+    mode: "shills", // shills | topics | bots | clockwork | repeaters | snipers
     status: "all", // all | active | banned | inactive
     sortKey: "shill_score",
     sortDir: -1,
@@ -73,7 +76,8 @@ export function createBotsView(ctx, nav) {
       clockwork: pool.filter((a) => isClockwork(a) && inRange(a)).map((a) => Object.assign(a, { clock_rank: clockRank(a) })),
       repeaters: pool.filter((a) => a.dup_pct >= 14 && inRange(a)),
       snipers: pool.filter((a) => a.fast_cmts >= 15 && a.fast_rate >= 2.5 && inRange(a)),
-      shills: pool.filter((a) => a.shill_score >= 25 && inRange(a)),
+      shills: pool.filter((a) => a.shill_score >= 25 && !isTopic(a) && inRange(a)),
+      topics: pool.filter((a) => a.shill_score >= 25 && isTopic(a) && inRange(a)),
     };
 
     el.innerHTML = `
@@ -85,7 +89,7 @@ export function createBotsView(ctx, nav) {
       </div>
 
       <div class="grid-4" style="margin-bottom:14px">
-        <div class="kpi-tile"><div class="kpi-label">Domain, @X &amp; Topic Shills</div><div class="kpi-val" style="color:var(--orange)">${rawSets.shills.length}</div><div class="kpi-note">pushing 1 domain, @X handle, or topic</div></div>
+        <div class="kpi-tile"><div class="kpi-label">Shills</div><div class="kpi-val" style="color:var(--orange)">${rawSets.shills.length} / ${rawSets.topics.length}</div><div class="kpi-note">pushing 1 domain or @X handle / 1 topic</div></div>
         <div class="kpi-tile"><div class="kpi-label">Bot Signals</div><div class="kpi-val" style="color:var(--cyan)">${rawSets.bots.length}</div><div class="kpi-note">schedule, batch posting, boilerplate, or sniping</div></div>
         <div class="kpi-tile"><div class="kpi-label">Clockwork &amp; Batch</div><div class="kpi-val" style="color:var(--cyan)">${rawSets.clockwork.length}</div><div class="kpi-note">most consistent clocks, schedulers &amp; seconds-apart posting</div></div>
         <div class="kpi-tile"><div class="kpi-label">Repeaters / Snipers</div><div class="kpi-val">${rawSets.repeaters.length} / <span style="color:var(--amber)">${rawSets.snipers.length}</span></div><div class="kpi-note">≥14% duplicate text / 15+ sub-60s comments</div></div>
@@ -208,7 +212,7 @@ export function createBotsView(ctx, nav) {
         });
       } else if (state.mode === "repeaters") {
         b.innerHTML = `<div class="table-wrap"><table class="data">
-          <thead><tr><th>User</th>${th("dup_pct", "Dup %")}<th>Status</th>${th("comments", "Cmts")}${th("cmts_per_day", "Cmts/Day")}${th("rem_rate", "Rem %")}<th>Activity</th><th>24h Clock</th><th>Est. TZ</th><th>Note</th></tr></thead>
+          <thead><tr><th>User</th>${th("dup_pct", "Dup %")}<th>Status</th>${th("comments", "Cmts")}${th("cmts_per_day", "Cmts/Day")}${th("rem_rate", "Rem %")}<th>Activity</th><th>24h Clock</th><th>Est. TZ</th><th>Go-to copy-paste</th></tr></thead>
           <tbody id="botTbody"></tbody>
         </table></div><div id="botSentinel" class="scroll-sentinel">Loading more…</div>`;
         mountInfiniteList({
@@ -227,7 +231,11 @@ export function createBotsView(ctx, nav) {
             <td>${weekStripHtml(a.weekly, ctx.manifest.weeks)}</td>
             <td>${clockStripHtml(a.hours_24)}</td>
             <td>${tzPill(a.tz)}</td>
-            <td class="muted" style="font-size:11.5px">${esc(reasons[a.author]?.[0] || "High comment prefix repetition")}</td>
+            <td style="font-size:11.5px;max-width:420px">${
+              reasons[a.author]?.[3]
+                ? `<span class="copypasta">${esc(reasons[a.author][3])}</span>`
+                : `<span class="muted">${esc(reasons[a.author]?.[0] || "near-duplicate comments")}</span>`
+            }</td>
           </tr>`,
         });
       } else if (state.mode === "snipers") {
@@ -258,7 +266,7 @@ export function createBotsView(ctx, nav) {
         });
       } else {
         b.innerHTML = `<div class="table-wrap"><table class="data">
-          <thead><tr><th>User</th>${th("shill_score", "Shill Score")}<th>Status</th><th>Primary Target</th><th>Activity</th><th>24h Clock</th><th>Est. TZ</th>${th("posts", "Posts")}${th("comments", "Cmts")}${th("stickies", "Stickies")}<th>Evidence</th></tr></thead>
+          <thead><tr><th>User</th>${th("shill_score", "Shill Score")}<th>Status</th><th>${state.mode === "topics" ? "Topic" : "Primary Target"}</th><th>Activity</th><th>24h Clock</th><th>Est. TZ</th>${th("posts", "Posts")}${th("comments", "Cmts")}${th("stickies", "Stickies")}<th>Evidence</th></tr></thead>
           <tbody id="botTbody"></tbody>
         </table></div><div id="botSentinel" class="scroll-sentinel">Loading more…</div>`;
         mountInfiniteList({
@@ -271,7 +279,7 @@ export function createBotsView(ctx, nav) {
             <td>${botsAuthorHtml(a)}</td>
             <td class="num"><span class="sig-pill sig-shill">${a.shill_score}</span></td>
             <td>${endStateBadge(a.end_state, a.gone_days)}</td>
-            <td class="mono">${a.shill_target?.startsWith("@") ? xHandleHtml(a.shill_target) : esc(a.shill_target)}</td>
+            <td class="mono">${a.shill_target?.startsWith("@") ? xHandleHtml(a.shill_target) : esc((a.shill_target || "").replace(/^Topic:\s*/, ""))}</td>
             <td>${weekStripHtml(a.weekly, ctx.manifest.weeks)}</td>
             <td>${clockStripHtml(a.hours_24)}</td>
             <td>${tzPill(a.tz)}</td>
