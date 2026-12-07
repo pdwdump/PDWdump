@@ -70,7 +70,13 @@ export function createStickyView(ctx, nav) {
         </div>
       </div>
       ${callout(
-        `<b>Caveat: sticky labels are incomplete.</b> Of ${fmtInt(t.labeled_of_300.posts_300)} posts that reached 300+ points, only ${t.labeled_of_300.pct}% were ever observed with the sticky flag. The scraper sees each post roughly hourly, starting ~30 min after posting, so short or early stickies are missed. Every sticky count on this site is therefore a <b>lower bound</b>, and times are accurate only to about ±1 hour.`,
+        `<b>Caveat: sticky labels are incomplete.</b> Of ${fmtInt(t.labeled_of_300.posts_300)} posts that reached 300+ points, only ${t.labeled_of_300.pct}% were ever observed with the sticky flag. The scraper sees each post roughly hourly, starting ~30 min after posting, so short or early stickies are missed. Every sticky count on this site is therefore a <b>lower bound</b>, and times are accurate only to about ±1 hour.${
+          t.watch_since
+            ? ` <b>Since ${t.watch_since}</b> the front page is also checked every 5 minutes, so short stickies are caught and times are accurate to about ±5 min${
+                t.labeled_since_watch?.posts_300 >= 20 ? `: ${t.labeled_since_watch.pct}% of the ${fmtInt(t.labeled_since_watch.posts_300)} 300+ posts since then carry the sticky flag` : ""
+              }.`
+            : ""
+        }`,
         true
       )}
       <div class="grid-2" style="margin-top:12px;align-items:start">

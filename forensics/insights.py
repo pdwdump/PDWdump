@@ -16,6 +16,7 @@ Outputs (one JSON payload each):
 from __future__ import annotations
 
 import math
+import time
 import re
 import statistics
 from collections import Counter, defaultdict
@@ -130,6 +131,23 @@ class InsightBuilder:
         if a in self.modpets:
             return "modpet"
         return "other"
+
+    def _watch_coverage(self, big):
+        """5-minute sticky watcher (pdw2 sticky_watch.py, source='watch'): when it started,
+        and the 300+ labeled rate among posts created since then."""
+        try:
+            row = self.conn.execute("SELECT MIN(observed_ms) FROM post_snapshots WHERE source = 'watch'").fetchone()
+        except Exception:
+            row = None
+        since = row[0] if row else None
+        if not since:
+            return {"watch_since": None}
+        recent = [p for p in big if (p["created_ms"] or 0) >= since]
+        lab = sum(1 for p in recent if p["is_stickied"])
+        return {
+            "watch_since": time.strftime("%Y-%m-%d", time.gmtime(since / 1000)),
+            "labeled_since_watch": {"posts_300": len(recent), "labeled": lab, "pct": _pct(lab, len(recent))},
+        }
 
     def _post_mini(self, p: dict) -> dict:
         return {
@@ -448,6 +466,7 @@ class InsightBuilder:
                 "pre_sticky_p75": _q(pre_scores, 0.75),
                 "stickied_at_first_obs": first_obs_sticky,
                 "labeled_of_300": {"posts_300": len(big), "labeled": big_labeled, "pct": _pct(big_labeled, len(big))},
+                **self._watch_coverage(big),
             },
             "races": {
                 "total": races_total,
