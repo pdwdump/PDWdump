@@ -313,6 +313,10 @@ export function loadPostsHub() {
   return fetchJSON("data/posts_hub.json");
 }
 
+export function loadPostTitles() {
+  return fetchJSON("data/post_titles.json");
+}
+
 export function loadCommentsHub() {
   return fetchJSON("data/comments_hub.json");
 }

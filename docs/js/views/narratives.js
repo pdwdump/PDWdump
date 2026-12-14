@@ -463,12 +463,30 @@ export function createNarrativesView(ctx, nav) {
             <thead>
               <tr>
                 <th class="term-col">Term / Phrase</th>
-                <th style="text-align:right;padding-right:8px">Total</th>
-                <th style="text-align:right;padding-right:8px" title="${esc(winLbl)} vs the 8 weeks before">Surge</th>
-                <th style="text-align:right;padding-right:8px" title="Comments per 100 post points on matching posts (higher = more debate / flame-war)">Cmts/100pt</th>
-                ${nar.week_starts
-                  .map((d, i) => (ctx.weekInSpan(d) ? `<th title="${nar.weeks[i]} (${d})">${i % 2 === 0 ? d.slice(5) : ""}</th>` : ""))
-                  .join("")}
+                <th class="nar-num-col">Total</th>
+                <th class="nar-num-col" title="${esc(winLbl)} vs the 8 weeks before">Surge</th>
+                <th class="nar-num-col" title="Comments per 100 post points on matching posts (higher = more debate / flame-war)">C/100p</th>
+                ${(() => {
+                  const activeWks = nar.week_starts
+                    .map((d, i) => ({ d, i, wk: nar.weeks[i] }))
+                    .filter((x) => ctx.weekInSpan(x.d));
+                  let prevMo = "";
+                  const MO = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+                  return activeWks
+                    .map((x, idx) => {
+                      const mo = x.d.slice(0, 7);
+                      const isNewMo = mo !== prevMo;
+                      prevMo = mo;
+                      const isLast = idx === activeWks.length - 1;
+                      const lbl = isNewMo
+                        ? MO[Number(x.d.slice(5, 7)) - 1]
+                        : isLast && activeWks.length > 4
+                        ? x.d.slice(5)
+                        : "";
+                      return `<th class="nar-wk-th" title="${x.wk} (${x.d})">${lbl ? `<span class="nar-wk-lbl${isLast && !isNewMo ? " last" : ""}">${lbl}</span>` : ""}</th>`;
+                    })
+                    .join("");
+                })()}
               </tr>
             </thead>
             <tbody>
@@ -485,10 +503,10 @@ export function createNarrativesView(ctx, nav) {
                   const rgb = CAT_COLORS[t.category] || "245, 158, 11";
                   const isSel = activeTerm && activeTerm.term === t.term;
                   return `<tr class="nar-row ${isSel ? "selected" : ""}" data-term="${esc(t.term)}">
-                    <td class="term-name">${esc(t.term)}</td>
-                    <td class="num muted" style="padding-right:8px">${fmtInt(t.total)}</td>
-                    <td class="num" style="padding-right:8px">${surgeHtml(surge.get(t.term))}</td>
-                    <td class="num" style="padding-right:8px">${t.cmts_per_100pts != null ? (t.cmts_per_100pts >= 22 ? `<span style="color:var(--rose)">${t.cmts_per_100pts}</span>` : `<span class="muted">${t.cmts_per_100pts}</span>`) : '<span class="muted">—</span>'}</td>
+                    <td class="term-name" title="${esc(t.term)}">${esc(t.term)}</td>
+                    <td class="num muted nar-num-cell">${fmtInt(t.total)}</td>
+                    <td class="num nar-num-cell">${surgeHtml(surge.get(t.term))}</td>
+                    <td class="num nar-num-cell">${t.cmts_per_100pts != null ? (t.cmts_per_100pts >= 22 ? `<span style="color:var(--rose)">${t.cmts_per_100pts}</span>` : `<span class="muted">${t.cmts_per_100pts}</span>`) : '<span class="muted">—</span>'}</td>
                     ${activeIndices
                       .map((i) => {
                         const r = rateVals[i];

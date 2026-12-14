@@ -19,6 +19,7 @@ import {
   loadNarratives,
   loadOps,
   loadPostsHub,
+  loadPostTitles,
   loadSticky,
   onBandwidthChange,
   privPill,
@@ -161,6 +162,7 @@ async function boot() {
         narratives: false,
         domains: false,
         posts_hub: false,
+        post_titles: false,
         comments_hub: false,
       },
       async ensureAuthorTable() {
@@ -226,6 +228,23 @@ async function boot() {
         const loader = { sticky: loadSticky, campaigns: loadCampaigns, moderation: loadModeration, dynamics: loadDynamics, community: loadCommunity }[key];
         ctx.insights[key] = await loader();
         return ctx.insights[key];
+      },
+      async ensurePostTitles() {
+        if (ctx._loaded.post_titles) return ctx.manifest.post_titles;
+        const raw = await loadPostTitles();
+        const months = raw?.months || [];
+        ctx.manifest.post_titles = (raw?.rows || []).map((r) => ({
+          id: r[0],
+          uuid: r[1],
+          month: months[r[2]] || "",
+          title: r[3] || "",
+          lo: (r[3] || "").toLowerCase(),
+          peak_score: r[4] || 0,
+          peak_comments: r[5] || 0,
+          is_stickied: !!r[6],
+        }));
+        ctx._loaded.post_titles = true;
+        return ctx.manifest.post_titles;
       },
       async ensureCommentsHub() {
         if (ctx._loaded.comments_hub) return ctx.manifest.comments_hub;
@@ -648,7 +667,9 @@ async function boot() {
       else if (item.kind === "domain") {
         nav.go("domains");
       } else if (item.kind === "topic") {
-        location.hash = `#/narratives/Emerging?selectedTerm=${encodeURIComponent(item.val)}`;
+        location.hash = `#/narratives/${encodeURIComponent(item.cat || "All")}?selectedTerm=${encodeURIComponent(item.val)}`;
+      } else if (item.kind === "post") {
+        openPostDrawer(item.val);
       } else if (item.kind === "view") {
         nav.go(item.val);
       }
@@ -683,6 +704,8 @@ async function boot() {
       const loaders = [];
       if (!ctx._loaded.authorTable && !wantHandle) loaders.push(ctx.ensureAuthorTable());
       if (!ctx._loaded.domains && (wantHandle || wantDomain || q.length >= 3)) loaders.push(ctx.ensureDomains());
+      if (!ctx._loaded.narratives && !wantHandle && q.length >= 2) loaders.push(ctx.ensureNarratives());
+      if (!ctx._loaded.post_titles && !wantHandle && q.length >= 3) loaders.push(ctx.ensurePostTitles());
       if (loaders.length) {
         qsRes.innerHTML = `<div class="qs-item muted">Searching archive…</div>`;
         qsRes.classList.remove("hidden");
@@ -745,25 +768,64 @@ async function boot() {
         }
       }
 
-      // 4. Topics & Stories (emerging from core + full narratives if loaded)
+      // 4. Topics & Stories (all 152 narrative terms + headlines/match keywords)
       if (!wantHandle) {
         const termPool = ctx._loaded.narratives && ctx.manifest.narratives?.terms
           ? ctx.manifest.narratives.terms
           : (ctx.manifest.headlines?.emerging?.terms || []);
         const tMatches = termPool
-          .filter((t) => (t.term || "").toLowerCase().includes(q) || (t.category || "").toLowerCase().includes(q))
-          .slice(0, 5);
+          .filter(
+            (t) =>
+              (t.term || "").toLowerCase().includes(q) ||
+              (t.category || "").toLowerCase().includes(q) ||
+              (t.matches || []).some((m) => m.toLowerCase().includes(q)) ||
+              (t.headlines || []).some((h) => (h.title || "").toLowerCase().includes(q))
+          )
+          .slice(0, 6);
         if (tMatches.length) {
           const rows = tMatches.map((t) => {
             const idx = flat.length;
-            flat.push({ kind: "topic", val: t.term });
+            flat.push({ kind: "topic", val: t.term, cat: t.category || "All" });
             return `<div class="qs-item" data-qi="${idx}"><span><span class="qs-kind qs-k-topic">topic</span> <b>${esc(t.term)}</b></span><span class="muted" style="font-size:11px">${esc(t.category || "")}</span></div>`;
           });
           groups.push({ title: "Narratives & Stories", html: rows.join("") });
         }
       }
 
-      // 5. Domains
+      // 5. Viral & Stickied Post Titles (25.9k posts from post_titles.json — supports multi-word AND search)
+      if (!wantHandle && ctx._loaded.post_titles && ctx.manifest.post_titles) {
+        const toks = q.split(/\s+/).filter(Boolean);
+        const pMatches = [];
+        let totalHit = 0;
+        const list = ctx.manifest.post_titles;
+        for (let i = 0; i < list.length; i++) {
+          const p = list[i];
+          let ok = true;
+          for (let k = 0; k < toks.length; k++) {
+            if (!p.lo.includes(toks[k])) { ok = false; break; }
+          }
+          if (ok) {
+            totalHit++;
+            if (pMatches.length < 8) pMatches.push(p);
+          }
+        }
+        if (pMatches.length) {
+          const rows = pMatches.map((p) => {
+            const idx = flat.length;
+            flat.push({ kind: "post", val: p });
+            return `<div class="qs-item" data-qi="${idx}">
+              <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:300px" title="${esc(p.title)}">
+                <span class="qs-kind ${p.is_stickied ? "qs-k-topic" : "qs-k-dom"}">${p.is_stickied ? "sticky" : "post"}</span>
+                ${esc(p.title)}
+              </span>
+              <span class="mono muted" style="font-size:10.5px;flex:none">${fmtInt(p.peak_score)} pts · ${esc(p.month.slice(2))}</span>
+            </div>`;
+          });
+          groups.push({ title: `Viral & Stickied Posts (${fmtInt(totalHit)} matches)`, html: rows.join("") });
+        }
+      }
+
+      // 6. Domains
       if (ctx._loaded.domains && ctx.manifest.domains?.top_domains && !wantHandle) {
         const dMatches = ctx.manifest.domains.top_domains
           .filter((d) => d.domain.toLowerCase().includes(q))

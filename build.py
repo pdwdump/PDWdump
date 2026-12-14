@@ -474,6 +474,23 @@ def main() -> None:
     json_bytes += _write_json(args.out / "narratives.json", exports["narratives"])
     json_bytes += _write_json(args.out / "domains.json", exports["domains"])
     json_bytes += _write_json(args.out / "posts_hub.json", exports["posts_hub"])
+    # Compact searchable index of all viral (score >= 200) & stickied post titles (~1.2 MB gz)
+    pt_months = sorted({p["month"] for p in analyzer.posts.values()})
+    pt_m_idx = {m: i for i, m in enumerate(pt_months)}
+    pt_rows = [
+        [
+            p["id"],
+            p["uuid"] or "",
+            pt_m_idx[p["month"]],
+            (p["title"] or "")[:120],
+            p["peak_score"] or 0,
+            p["peak_comments"] or 0,
+            1 if p["is_stickied"] else 0,
+        ]
+        for p in sorted(analyzer.posts.values(), key=lambda x: -(x["peak_score"] or 0))
+        if (p["peak_score"] or 0) >= 200 or p["is_stickied"]
+    ]
+    json_bytes += _write_json(args.out / "post_titles.json", {"months": pt_months, "rows": pt_rows})
     json_bytes += _write_json(args.out / "comments_hub.json", exports["comments_hub"])
     json_bytes += _write_json(args.out / "ops.json", exports["ops"])
     for key in ("sticky", "campaigns", "moderation", "dynamics", "community"):

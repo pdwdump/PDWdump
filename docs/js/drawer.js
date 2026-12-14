@@ -59,8 +59,10 @@ export function closeDrawer() {
   if (drawerLink) setDrawerLink(null);
 }
 
-function openShell(titleHtml, compare = false) {
-  titleEl().innerHTML = `${titleHtml} <button type="button" class="copy-link-btn" data-copy-hash="__CURRENT__" title="Copy shareable link">🔗</button>`;
+function openShell(titleHtml, compare = false, showCopy = true) {
+  titleEl().innerHTML = showCopy
+    ? `${titleHtml} <button type="button" class="copy-link-btn" data-copy-hash="__CURRENT__" title="Copy shareable link">🔗</button>`
+    : titleHtml;
   drawer().classList.toggle("compare-mode", !!compare);
   backdrop().classList.remove("hidden");
   drawer().classList.remove("hidden");
@@ -94,22 +96,17 @@ export async function openAuthorDrawer(authorName) {
   }
 
   openShell(`
-    <span>${esc(prof.author)}</span>
+    <span class="ud-name">${esc(prof.author)}</span>
     ${privPill(prof.tier)}
-    ${(prof.tags || []).map((t) => privPill(t)).join(" ")}
     ${endStateBadge(prof.end_state, prof.gone_days, prof.gone_hours)}
-    ${prof.joined ? agePill(prof.joined) : ""}
-    ${prof.tz ? tzPill(prof.tz) : ""}
-    <button type="button" class="btn btn-sm" id="drawerCompareBtn" title="Compare side-by-side with another account">Compare…</button>
-    <a class="btn btn-sm" href="https://patriots.win/u/${encodeURIComponent(prof.author)}" target="_blank" rel="noopener">patriots.win ↗</a>
-  `);
+  `, false, false);
 
   const scoreCards = [
-    { label: "Bot / Cadence", val: prof.bot_score, cls: "sig-bot", reasons: prof.bot_reasons },
-    { label: "Removals / Ban", val: prof.rem_score, cls: "sig-mod", reasons: prof.rem_reasons },
-    { label: "Shill / Source", val: prof.shill_score, cls: "sig-shill", reasons: prof.shill_reasons },
-    { label: "Burner / Churn", val: prof.burner_score, cls: "sig-vote", reasons: prof.burner_reasons },
-    { label: "Editorial / VIP", val: prof.power_score, cls: "sig-power", reasons: prof.power_reasons },
+    { label: "Bot", val: prof.bot_score || 0, cls: "sig-bot", col: "var(--cyan)", reasons: prof.bot_reasons },
+    { label: "Removals", val: prof.rem_score || 0, cls: "sig-mod", col: "var(--rose)", reasons: prof.rem_reasons },
+    { label: "Shill", val: prof.shill_score || 0, cls: "sig-shill", col: "var(--orange)", reasons: prof.shill_reasons },
+    { label: "Burner", val: prof.burner_score || 0, cls: "sig-vote", col: "var(--violet)", reasons: prof.burner_reasons },
+    { label: "VIP", val: prof.power_score || 0, cls: "sig-power", col: "var(--amber)", reasons: prof.power_reasons },
   ];
 
   // Insight-derived evidence (repost races, raid scripts, evasion chains)
@@ -133,74 +130,106 @@ export async function openAuthorDrawer(authorName) {
 
   const allReasons = [
     ...insightReasons,
-    ...scoreCards.flatMap((s) => (s.reasons || []).map((r) => ({ tag: s.label.split(" ")[0], cls: s.cls, text: r }))),
+    ...scoreCards.flatMap((s) => (s.reasons || []).map((r) => ({ tag: s.label, cls: s.cls, text: r }))),
   ];
 
+  const extraTags = (prof.tags || []).filter((t) => t !== prof.tier);
+  const metaParts = [
+    prof.joined ? agePill(prof.joined) : "",
+    prof.tz ? tzPill(prof.tz) : "",
+    `<span class="mono muted" style="font-size:11px">${prof.first_day} → ${prof.last_day} (${prof.lifespan_days}d)</span>`,
+  ].filter(Boolean);
+
+  const telemetryRows = [
+    ["Entropy / Sleep gap", `${prof.entropy} · ${prof.sleep_gap}h`],
+    ["Busiest 10h block", `${prof.shift_pct || 0}% of actions`],
+    ["Fast <60s cmts", prof.fast_cmts ? `${fmtInt(prof.fast_cmts)} (${prof.fast_rate || 0}%)` : "0"],
+    ["Repeat / Edited", `${prof.dup_pct || 0}% rep · ${prof.edit_pct || 0}% ed`],
+  ];
+  if (prof.avg_cmt_len) telemetryRows.push(["Avg comment len", `${fmtInt(prof.avg_cmt_len)} chars`]);
+
   bodyEl().innerHTML = `
+    <!-- Clean Identity & Primary Action Bar -->
+    <div class="ud-bar">
+      <div class="ud-meta">
+        ${extraTags.map((t) => privPill(t)).join("")}
+        ${metaParts.join("")}
+      </div>
+      <div class="ud-actions">
+        <button type="button" class="btn-compare" id="drawerCompareBtn" title="Compare this account side-by-side with another user">⇄ Compare…</button>
+        <a class="btn btn-sm" href="https://patriots.win/u/${encodeURIComponent(prof.author)}" target="_blank" rel="noopener">patriots.win ↗</a>
+        <button type="button" class="copy-link-btn" data-copy-hash="__CURRENT__" title="Copy shareable link to this user">🔗</button>
+      </div>
+    </div>
     <div id="drawerCmpSlot"></div>
-    <div class="grid-3" style="margin-bottom:12px;gap:8px">
-      ${scoreCards
-        .map(
-          (s) => `
-        <div class="kpi-tile">
-          <div class="kpi-label">${s.label}</div>
-          <div class="kpi-val"><span class="sig-pill ${s.val >= 35 ? s.cls : ""}" style="font-size:15px">${s.val}</span><span class="muted" style="font-size:11px">/100</span></div>
-        </div>`
-        )
-        .join("")}
+
+    <!-- Balanced 4-Stat Ribbon -->
+    <div class="ud-stats">
+      <div class="ud-stat">
+        <div class="ud-stat-lbl">Posts</div>
+        <div class="ud-stat-val">${fmtInt(prof.posts)}${prof.stickies ? ` <span style="color:var(--amber);font-size:13px">(${fmtInt(prof.stickies)}★)</span>` : ""}</div>
+        <div class="ud-stat-sub">${prof.sticky_pct}% sticky${prof.lift ? ` · ${prof.lift}× lift` : ""}</div>
+      </div>
+      <div class="ud-stat">
+        <div class="ud-stat-lbl">Comments</div>
+        <div class="ud-stat-val">${fmtInt(prof.comments)}</div>
+        <div class="ud-stat-sub">${prof.cmts_per_day}/d · avg ${prof.avg_cmt_score} pt${prof.zero_pct != null ? ` · ${prof.zero_pct}% 0pt` : ""}</div>
+      </div>
+      <div class="ud-stat">
+        <div class="ud-stat-lbl">Removals</div>
+        <div class="ud-stat-val" style="color:${prof.rem_rate >= 10 ? "var(--rose)" : "var(--ink)"}">${fmtInt(prof.removed)} <span class="muted" style="font-size:12px">${prof.rem_rate}%</span></div>
+        <div class="ud-stat-sub">${fmtInt(prof.nuked)} nuked · ${fmtInt(prof.filter_rem || 0)} filtered</div>
+      </div>
+      <div class="ud-stat">
+        <div class="ud-stat-lbl">Cadence</div>
+        <div class="ud-stat-val">${prof.actions_per_day}<span class="muted" style="font-size:12px">/d</span></div>
+        <div class="ud-stat-sub">${fmtInt(prof.active_days)} active days · ${fmtInt(prof.threads || 0)} threads</div>
+      </div>
     </div>
 
-    ${
-      allReasons.length
-        ? `<div class="card" style="margin-bottom:12px;padding:11px 14px">
-            <div class="kpi-label" style="margin-bottom:4px">Forensic Indicators</div>
-            <div class="reason-list">
+    <!-- Unified Compact Forensic Signal Meters + Triggered Indicators -->
+    <div class="ud-panel">
+      <div class="ud-meters">
+        ${scoreCards
+          .map((s) => {
+            const hot = s.val >= 35;
+            return `<div class="ud-meter ${hot ? "hot" : ""}">
+              <div class="ud-meter-top">
+                <span class="ud-meter-lbl">${s.label}</span>
+                <span class="ud-meter-num" style="color:${hot ? s.col : "var(--muted)"}">${s.val}</span>
+              </div>
+              <div class="ud-meter-track"><div class="ud-meter-fill" style="width:${Math.min(100, s.val)}%;background:${hot ? s.col : "var(--border-strong)"}"></div></div>
+            </div>`;
+          })
+          .join("")}
+      </div>
+      ${
+        allReasons.length
+          ? `<div class="ud-reasons">
               ${allReasons
-                .map((r) => `<span class="reason-chip"><span class="sig-pill ${r.cls}" style="margin-right:4px">${esc(r.tag)}</span>${esc(r.text)}</span>`)
+                .map((r) => `<div class="ud-reason-row"><span class="sig-pill ${r.cls}">${esc(r.tag)}</span><span>${esc(r.text)}</span></div>`)
                 .join("")}
-            </div>
-          </div>`
-        : ""
-    }
+            </div>`
+          : ""
+      }
+    </div>
 
-    <div class="grid-3" style="margin-bottom:12px">
-      <div class="kpi-tile">
-        <div class="kpi-label">Posts / Stickies</div>
-        <div class="kpi-val">${fmtInt(prof.posts)} / <span style="color:var(--amber)">${fmtInt(prof.stickies)}</span></div>
-        <div class="kpi-note">${prof.sticky_pct}% sticky${prof.lift ? ` · ${prof.lift}x lift` : ""}</div>
+    <!-- Compact Split Activity Card (24h Clock + Weekly Strip & Telemetry side-by-side) -->
+    <div class="ud-panel ud-activity-grid">
+      <div>
+        <div class="ud-sec-lbl">24h UTC Activity Clock</div>
+        <div class="ud-clock-box"><canvas id="drawerCircadian"></canvas></div>
       </div>
-      <div class="kpi-tile">
-        <div class="kpi-label">Comments / Karma</div>
-        <div class="kpi-val">${fmtInt(prof.comments)}</div>
-        <div class="kpi-note">${prof.cmts_per_day}/day · avg ${prof.avg_cmt_score} pts${prof.zero_pct != null ? ` · ${prof.zero_pct}% at 0pt` : ""}${prof.edit_pct ? ` · ${prof.edit_pct}% edited` : ""}</div>
-      </div>
-      <div class="kpi-tile">
-        <div class="kpi-label">Removals / Nukes</div>
-        <div class="kpi-val" style="color:${prof.rem_rate >= 10 ? "var(--rose)" : "var(--ink)"}">${fmtInt(prof.removed)} <span class="muted" style="font-size:12px">(${prof.rem_rate}%)</span></div>
-        <div class="kpi-note">${fmtInt(prof.nuked)} nuked · ${fmtInt(prof.filter_rem || 0)} filtered</div>
+      <div class="ud-telemetry">
+        <div class="ud-sec-lbl">Weekly Pulse</div>
+        <div style="margin-bottom:8px">${weekStripHtml(prof.weekly, ctxRef.manifest.weeks)}</div>
+        <div class="ud-kv-list">
+          ${telemetryRows.map(([k, v]) => `<div class="ud-kv"><span class="muted">${k}</span><span class="mono">${v}</span></div>`).join("")}
+        </div>
       </div>
     </div>
 
-    <div class="card" style="margin-bottom:12px;padding:12px 14px">
-      <div class="card-head" style="margin-bottom:6px">
-        <div class="card-title">Lifespan &amp; Weekly Activity (${prof.first_day} → ${prof.last_day})</div>
-        <div class="mono muted" style="font-size:11px">${prof.lifespan_days}d span · ${fmtInt(prof.active_days)} active days · ${prof.actions_per_day}/day</div>
-      </div>
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
-        <div>${weekStripHtml(prof.weekly, ctxRef.manifest.weeks)}</div>
-        <div class="mono muted" style="font-size:11px">${prof.fast_cmts ? `${prof.fast_cmts} comments <60s after posting · ` : ""}${prof.dup_pct ? `${prof.dup_pct}% repeat text` : ""}</div>
-      </div>
-    </div>
-
-    <div class="card" style="margin-bottom:12px">
-      <div class="card-head">
-        <div class="card-title">24-Hour UTC Activity Clock</div>
-        <div class="card-sub mono">entropy ${prof.entropy} · gap ${prof.sleep_gap}h · 10h peak ${prof.shift_pct || 0}%${prof.avg_cmt_len ? ` · avg ${prof.avg_cmt_len} chars` : ""}</div>
-      </div>
-      <div class="chart-box-sm"><canvas id="drawerCircadian"></canvas></div>
-    </div>
-
-    <!-- Auto-loaded Pre-Sharded Top Comments, Removed Comments & Top Posts (~45 KB gz bucket, zero 50MB SQLite downloads!) -->
+    <!-- Tabbed Evidence (Top Comments, Top Posts, Removed, Domains/@X) -->
     <div class="card" style="margin-bottom:12px" id="drawerAuthorTopCard">
       <div class="mono muted" style="font-size:12px;padding:12px 0;text-align:center">Loading pre-sharded comment &amp; removal history…</div>
     </div>
@@ -754,6 +783,7 @@ export async function openCompareDrawer(nameA, nameB) {
   openShell(`<span>Compare:</span> <span style="color:var(--cyan)">${esc(nameA)}</span> <span class="muted">vs</span> <span style="color:var(--amber)">${esc(nameB)}</span>`, true);
   bodyEl().innerHTML = `<div class="boot-loader"><div class="spinner"></div><div class="mono muted">Loading both dossiers…</div></div>`;
 
+  try {
   const [profA, profB] = await Promise.all([
     ctxRef.getAuthorProfile(nameA),
     ctxRef.getAuthorProfile(nameB),
@@ -795,10 +825,12 @@ export async function openCompareDrawer(nameA, nameB) {
   }
 
   // Shared footprint: domains, @X handles, campaigns, and threads
-  const domsA = new Set((topA?.top_domains || []).map(([d]) => d));
-  const sharedDoms = (topB?.top_domains || []).filter(([d]) => domsA.has(d)).map(([d]) => d);
-  const xA = new Set((topA?.top_x_handles || []).map(([h]) => h));
-  const sharedX = (topB?.top_x_handles || []).filter(([h]) => xA.has(h)).map(([h]) => h);
+  const domKey = (x) => (typeof x === "string" ? x : Array.isArray(x) ? x[0] : x?.d || "");
+  const xKey = (x) => (typeof x === "string" ? x : Array.isArray(x) ? x[0] : x?.h || "");
+  const domsA = new Set((topA?.top_domains || []).map(domKey).filter(Boolean));
+  const sharedDoms = (topB?.top_domains || []).map(domKey).filter((d) => d && domsA.has(d));
+  const xA = new Set((topA?.top_x_handles || []).map(xKey).filter(Boolean));
+  const sharedX = (topB?.top_x_handles || []).map(xKey).filter((h) => h && xA.has(h));
   const postsOf = (td) => {
     const m = new Map();
     for (const c of [...(td?.top_comments || []), ...(td?.removed_comments || [])]) {
@@ -911,4 +943,9 @@ export async function openCompareDrawer(nameA, nameB) {
   document.getElementById("cmpSwapBtn")?.addEventListener("click", () => openCompareDrawer(profB.author, profA.author));
   document.getElementById("cmpOpenA")?.addEventListener("click", () => openAuthorDrawer(profA.author));
   document.getElementById("cmpOpenB")?.addEventListener("click", () => openAuthorDrawer(profB.author));
+  } catch (err) {
+    if (mySeq !== drawerSeq) return;
+    console.error("openCompareDrawer failed", err);
+    bodyEl().innerHTML = `<div class="callout caveat">Couldn't load side-by-side comparison: ${esc(err?.message || String(err))}</div>`;
+  }
 }
