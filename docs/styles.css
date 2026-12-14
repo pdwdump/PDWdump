@@ -86,7 +86,7 @@ body.hide-tags .priv-pill { display: none; }
   width: 26px;
   height: 26px;
   flex: none;
-  filter: drop-shadow(0 0 6px rgba(249, 115, 22, 0.35));
+  filter: drop-shadow(0 0 6px rgba(234, 179, 8, 0.28));
 }
 
 .brand-mark {
