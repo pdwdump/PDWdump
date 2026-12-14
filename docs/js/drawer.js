@@ -20,7 +20,7 @@ import {
   tzPill,
   weekStripHtml,
 } from "./api.js";
-import { destroyChart, renderCircadianChart, renderPostCurveChart } from "./charts.js";
+import { destroyChart, renderCircadianChart, renderCompareCircadianChart, renderPostCurveChart } from "./charts.js";
 
 const backdrop = () => document.getElementById("drawerBackdrop");
 const drawer = () => document.getElementById("evidenceDrawer");
@@ -51,14 +51,17 @@ export function initDrawer(ctx) {
 export function closeDrawer() {
   drawerSeq++;
   destroyChart("drawerCircadian");
+  destroyChart("drawerCompareClock");
   destroyChart("drawerPostCurve");
   backdrop().classList.add("hidden");
   drawer().classList.add("hidden");
+  drawer().classList.remove("compare-mode");
   if (drawerLink) setDrawerLink(null);
 }
 
-function openShell(titleHtml) {
-  titleEl().innerHTML = titleHtml;
+function openShell(titleHtml, compare = false) {
+  titleEl().innerHTML = `${titleHtml} <button type="button" class="copy-link-btn" data-copy-hash="__CURRENT__" title="Copy shareable link">🔗</button>`;
+  drawer().classList.toggle("compare-mode", !!compare);
   backdrop().classList.remove("hidden");
   drawer().classList.remove("hidden");
 }
@@ -94,9 +97,10 @@ export async function openAuthorDrawer(authorName) {
     <span>${esc(prof.author)}</span>
     ${privPill(prof.tier)}
     ${(prof.tags || []).map((t) => privPill(t)).join(" ")}
-    ${endStateBadge(prof.end_state, prof.gone_days)}
+    ${endStateBadge(prof.end_state, prof.gone_days, prof.gone_hours)}
     ${prof.joined ? agePill(prof.joined) : ""}
     ${prof.tz ? tzPill(prof.tz) : ""}
+    <button type="button" class="btn btn-sm" id="drawerCompareBtn" title="Compare side-by-side with another account">Compare…</button>
     <a class="btn btn-sm" href="https://patriots.win/u/${encodeURIComponent(prof.author)}" target="_blank" rel="noopener">patriots.win ↗</a>
   `);
 
@@ -133,6 +137,7 @@ export async function openAuthorDrawer(authorName) {
   ];
 
   bodyEl().innerHTML = `
+    <div id="drawerCmpSlot"></div>
     <div class="grid-3" style="margin-bottom:12px;gap:8px">
       ${scoreCards
         .map(
@@ -167,7 +172,7 @@ export async function openAuthorDrawer(authorName) {
       <div class="kpi-tile">
         <div class="kpi-label">Comments / Karma</div>
         <div class="kpi-val">${fmtInt(prof.comments)}</div>
-        <div class="kpi-note">${prof.cmts_per_day}/day · avg ${prof.avg_cmt_score} pts</div>
+        <div class="kpi-note">${prof.cmts_per_day}/day · avg ${prof.avg_cmt_score} pts${prof.zero_pct != null ? ` · ${prof.zero_pct}% at 0pt` : ""}${prof.edit_pct ? ` · ${prof.edit_pct}% edited` : ""}</div>
       </div>
       <div class="kpi-tile">
         <div class="kpi-label">Removals / Nukes</div>
@@ -202,6 +207,48 @@ export async function openAuthorDrawer(authorName) {
   `;
 
   renderCircadianChart("drawerCircadian", prof.hours_24);
+
+  document.getElementById("drawerCompareBtn")?.addEventListener("click", () => {
+    const slot = document.getElementById("drawerCmpSlot");
+    if (!slot) return;
+    if (slot.innerHTML) {
+      slot.innerHTML = "";
+      return;
+    }
+    slot.innerHTML = `
+      <div class="cmp-picker">
+        <span class="mono muted" style="font-size:11.5px">Compare <b>${esc(prof.author)}</b> with:</span>
+        <input id="cmpInput" class="input" type="search" placeholder="Type second username…" style="flex:1;min-width:180px" autocomplete="off" />
+        <button type="button" class="btn btn-sm" id="cmpCancel">Cancel</button>
+        <div id="cmpAc" class="cmp-ac hidden"></div>
+      </div>`;
+    const inp = slot.querySelector("#cmpInput");
+    const ac = slot.querySelector("#cmpAc");
+    slot.querySelector("#cmpCancel").addEventListener("click", () => { slot.innerHTML = ""; });
+    inp.focus();
+    inp.addEventListener("input", async () => {
+      const q = inp.value.trim().toLowerCase();
+      if (!q) { ac.classList.add("hidden"); return; }
+      if (!ctxRef._loaded.authorTable) {
+        ac.innerHTML = `<div class="qs-item muted">Loading users…</div>`;
+        ac.classList.remove("hidden");
+        await ctxRef.ensureAuthorTable();
+      }
+      const list = [];
+      for (let i = 0; i < ctxRef.authorTable.length && list.length < 10; i++) {
+        const u = ctxRef.authorTable[i];
+        if (u.author !== prof.author && u.author.toLowerCase().includes(q)) list.push(u);
+      }
+      ac.innerHTML = list.length
+        ? list.map((u) => `<div class="qs-item" data-pick="${esc(u.author)}"><span><b>${esc(u.author)}</b> ${privPill(u.tier)}</span><span>${endStateBadge(u.end_state, u.gone_days, u.gone_hours)}</span></div>`).join("")
+        : `<div class="qs-item muted">No matching user</div>`;
+      ac.classList.remove("hidden");
+    });
+    ac.addEventListener("click", (e) => {
+      const row = e.target.closest("[data-pick]");
+      if (row) openCompareDrawer(prof.author, row.dataset.pick);
+    });
+  });
 
   // Auto-load pre-indexed top comments & top posts immediately!
   try {
@@ -681,4 +728,187 @@ export async function openPostDrawer(postInfo) {
     shardNote.textContent = "error";
     status.textContent = `Error: ${err.message}`;
   }
+}
+
+
+function cosineSim24(a, b) {
+  let dot = 0, na = 0, nb = 0;
+  for (let i = 0; i < 24; i++) {
+    const x = a?.[i] || 0;
+    const y = b?.[i] || 0;
+    dot += x * y;
+    na += x * x;
+    nb += y * y;
+  }
+  return na && nb ? dot / Math.sqrt(na * nb) : 0;
+}
+
+function dayDiff(d1, d2) {
+  if (!d1 || !d2) return null;
+  return Math.round((Date.parse(d2 + "T00:00:00Z") - Date.parse(d1 + "T00:00:00Z")) / 86400000);
+}
+
+export async function openCompareDrawer(nameA, nameB) {
+  const mySeq = ++drawerSeq;
+  setDrawerLink(`c:${nameA}:${nameB}`);
+  openShell(`<span>Compare:</span> <span style="color:var(--cyan)">${esc(nameA)}</span> <span class="muted">vs</span> <span style="color:var(--amber)">${esc(nameB)}</span>`, true);
+  bodyEl().innerHTML = `<div class="boot-loader"><div class="spinner"></div><div class="mono muted">Loading both dossiers…</div></div>`;
+
+  const [profA, profB] = await Promise.all([
+    ctxRef.getAuthorProfile(nameA),
+    ctxRef.getAuthorProfile(nameB),
+  ]);
+  if (mySeq !== drawerSeq) return;
+  if (!profA || !profB) {
+    bodyEl().innerHTML = `<div class="callout caveat">Both accounts must be profiled to compare side-by-side (${!profA ? esc(nameA) : ""}${!profA && !profB ? ", " : ""}${!profB ? esc(nameB) : ""} not in profiled table).</div>`;
+    return;
+  }
+
+  const [topA, topB] = await Promise.all([
+    loadAuthorTop(profA.b, profA.author).catch(() => null),
+    loadAuthorTop(profB.b, profB.author).catch(() => null),
+  ]);
+  if (mySeq !== drawerSeq) return;
+
+  openShell(`
+    <span style="color:var(--cyan)">${esc(profA.author)}</span>
+    <span class="muted">vs</span>
+    <span style="color:var(--amber)">${esc(profB.author)}</span>
+    <button type="button" class="btn btn-sm" id="cmpSwapBtn" title="Swap accounts">⇄ Swap</button>
+    <button type="button" class="btn btn-sm" id="cmpOpenA">${esc(profA.author)} →</button>
+    <button type="button" class="btn btn-sm" id="cmpOpenB">${esc(profB.author)} →</button>
+  `, true);
+
+  const simPct = Math.round(cosineSim24(profA.hours_24, profB.hours_24) * 100);
+  // Timeline overlap / handoff analysis
+  const overlapStart = profA.first_day > profB.first_day ? profA.first_day : profB.first_day;
+  const overlapEnd = profA.last_day < profB.last_day ? profA.last_day : profB.last_day;
+  const overlapDays = overlapStart <= overlapEnd ? dayDiff(overlapStart, overlapEnd) + 1 : 0;
+  let timelineNote;
+  if (overlapDays > 0) {
+    timelineNote = `Active windows overlap by <b>${fmtInt(overlapDays)} days</b> (${overlapStart} → ${overlapEnd}).`;
+  } else {
+    const first = profA.last_day < profB.first_day ? profA : profB;
+    const second = first === profA ? profB : profA;
+    const gap = dayDiff(first.last_day, second.first_day);
+    timelineNote = `<b>Zero overlap:</b> ${esc(second.author)} first appeared <b>${fmtInt(gap)} day${gap === 1 ? "" : "s"}</b> after ${esc(first.author)} went dark (${first.last_day} → ${second.first_day})${gap <= 14 ? " — potential alt handoff window" : ""}.`;
+  }
+
+  // Shared footprint: domains, @X handles, campaigns, and threads
+  const domsA = new Set((topA?.top_domains || []).map(([d]) => d));
+  const sharedDoms = (topB?.top_domains || []).filter(([d]) => domsA.has(d)).map(([d]) => d);
+  const xA = new Set((topA?.top_x_handles || []).map(([h]) => h));
+  const sharedX = (topB?.top_x_handles || []).filter(([h]) => xA.has(h)).map(([h]) => h);
+  const postsOf = (td) => {
+    const m = new Map();
+    for (const c of [...(td?.top_comments || []), ...(td?.removed_comments || [])]) {
+      if (c.post_id) m.set(c.post_id, { id: c.post_id, uuid: c.post_uuid, month: c.month, title: c.post_title || `#${c.post_id}` });
+    }
+    for (const p of td?.top_posts || []) {
+      if (p.id) m.set(p.id, { id: p.id, uuid: p.uuid, month: p.month, title: p.title || `#${p.id}` });
+    }
+    return m;
+  };
+  const pMapA = postsOf(topA);
+  const pMapB = postsOf(topB);
+  const sharedThreads = [];
+  for (const [pid, info] of pMapA) {
+    if (pMapB.has(pid)) sharedThreads.push(info);
+  }
+  const sharedCamps = (profA.campaigns || []).filter((c) => (profB.campaigns || []).includes(c));
+  const sameChain = profA.chain != null && profA.chain === profB.chain;
+
+  const statRows = [
+    ["Status", endStateBadge(profA.end_state, profA.gone_days, profA.gone_hours), endStateBadge(profB.end_state, profB.gone_days, profB.gone_hours)],
+    ["Role / Tags", `${privPill(profA.tier)} ${(profA.tags || []).map((t) => privPill(t)).join(" ")}`, `${privPill(profB.tier)} ${(profB.tags || []).map((t) => privPill(t)).join(" ")}`],
+    ["Window", `<span class="mono">${profA.first_day} → ${profA.last_day}</span>`, `<span class="mono">${profB.first_day} → ${profB.last_day}</span>`],
+    ["Active / Act·d", `${fmtInt(profA.active_days)}d · ${profA.actions_per_day}/d`, `${fmtInt(profB.active_days)}d · ${profB.actions_per_day}/d`],
+    ["Posts / Stickies", `${fmtInt(profA.posts)} / ${fmtInt(profA.stickies)} (${profA.sticky_pct}%)`, `${fmtInt(profB.posts)} / ${fmtInt(profB.stickies)} (${profB.sticky_pct}%)`],
+    ["Comments / Avg", `${fmtInt(profA.comments)} · ${profA.avg_cmt_score} pts`, `${fmtInt(profB.comments)} · ${profB.avg_cmt_score} pts`],
+    ["Removals / Nukes", `${fmtInt(profA.removed)} (${profA.rem_rate}%) · ${fmtInt(profA.nuked)} nuked`, `${fmtInt(profB.removed)} (${profB.rem_rate}%) · ${fmtInt(profB.nuked)} nuked`],
+    ["Bot / Shill / Burner", `${profA.bot_score} / ${profA.shill_score} / ${profA.burner_score}`, `${profB.bot_score} / ${profB.shill_score} / ${profB.burner_score}`],
+    ["Est. TZ / Age", `${profA.tz ? tzPill(profA.tz) : "—"} ${profA.joined ? agePill(profA.joined) : ""}`, `${profB.tz ? tzPill(profB.tz) : "—"} ${profB.joined ? agePill(profB.joined) : ""}`],
+    ["Clock Entropy / Gap", `${profA.entropy} · ${profA.sleep_gap}h gap`, `${profB.entropy} · ${profB.sleep_gap}h gap`],
+    ["Repeat Text / Fast <60s", `${profA.dup_pct || 0}% · ${fmtInt(profA.fast_cmts || 0)}`, `${profB.dup_pct || 0}% · ${fmtInt(profB.fast_cmts || 0)}`],
+  ];
+
+  bodyEl().innerHTML = `
+    <div class="grid-3" style="margin-bottom:12px">
+      <div class="kpi-tile">
+        <div class="kpi-label">24h Clock Similarity</div>
+        <div class="kpi-val" style="color:${simPct >= 88 ? "var(--amber)" : simPct >= 75 ? "var(--cyan)" : "var(--ink)"}">${simPct}%</div>
+        <div class="kpi-note">cosine similarity of UTC hourly profiles</div>
+      </div>
+      <div class="kpi-tile">
+        <div class="kpi-label">Timeline Relation</div>
+        <div class="kpi-val">${overlapDays > 0 ? `${fmtInt(overlapDays)}d overlap` : "No overlap"}</div>
+        <div class="kpi-note">${overlapDays > 0 ? `${overlapStart.slice(5)} → ${overlapEnd.slice(5)}` : "disjoint active periods"}</div>
+      </div>
+      <div class="kpi-tile">
+        <div class="kpi-label">Shared Footprint</div>
+        <div class="kpi-val">${sharedX.length + sharedDoms.length + sharedThreads.length}</div>
+        <div class="kpi-note">${sharedX.length} @X · ${sharedDoms.length} domains · ${sharedThreads.length} sampled threads</div>
+      </div>
+    </div>
+
+    <div class="callout" style="margin-bottom:12px">${timelineNote}${sameChain ? ` <b>Linked in Ban-Evasion Chain #${profA.chain + 1}.</b>` : ""}${sharedCamps.length ? ` Shared raid campaign(s): #${sharedCamps.map((c) => c + 1).join(", #")}.` : ""}</div>
+
+    <div class="card" style="margin-bottom:12px">
+      <div class="card-head">
+        <div class="card-title">Overlaid 24-Hour UTC Activity Clocks (% of activity per hour)</div>
+        <div class="card-sub mono">similarity ${simPct}%</div>
+      </div>
+      <div class="chart-box-sm"><canvas id="drawerCompareClock"></canvas></div>
+    </div>
+
+    <div class="card" style="margin-bottom:12px;padding:12px 14px">
+      <div class="card-title" style="margin-bottom:8px">Aligned Weekly Activity Strips</div>
+      <div style="display:flex;flex-direction:column;gap:8px">
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+          <span class="mono" style="width:140px;color:var(--cyan);overflow:hidden;text-overflow:ellipsis">${esc(profA.author)}</span>
+          ${weekStripHtml(profA.weekly, ctxRef.manifest.weeks)}
+        </div>
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+          <span class="mono" style="width:140px;color:var(--amber);overflow:hidden;text-overflow:ellipsis">${esc(profB.author)}</span>
+          ${weekStripHtml(profB.weekly, ctxRef.manifest.weeks)}
+        </div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-bottom:12px">
+      <div class="card-title" style="margin-bottom:8px">Head-to-Head Metrics</div>
+      <div class="table-wrap"><table class="data cmp-stat-tbl">
+        <thead><tr><th>Metric</th><th style="color:var(--cyan)">${esc(profA.author)}</th><th style="color:var(--amber)">${esc(profB.author)}</th></tr></thead>
+        <tbody>${statRows.map(([k, va, vb]) => `<tr><td class="muted">${k}</td><td>${va}</td><td>${vb}</td></tr>`).join("")}</tbody>
+      </table></div>
+    </div>
+
+    <div class="card">
+      <div class="card-title" style="margin-bottom:8px">Shared Sources &amp; Sampled Threads</div>
+      <div class="cmp-grid" style="margin-bottom:8px">
+        <div class="cmp-col cmp-col-a">
+          <div class="kpi-label" style="margin-bottom:4px">Shared @X Handles (${sharedX.length})</div>
+          <div style="font-size:12px">${sharedX.length ? sharedX.map((h) => xHandleHtml(h)).join(" · ") : '<span class="muted">None in top handles</span>'}</div>
+        </div>
+        <div class="cmp-col cmp-col-b">
+          <div class="kpi-label" style="margin-bottom:4px">Shared Domains (${sharedDoms.length})</div>
+          <div class="mono" style="font-size:11.5px">${sharedDoms.length ? sharedDoms.map((d) => esc(d)).join(" · ") : '<span class="muted">None in top domains</span>'}</div>
+        </div>
+      </div>
+      ${
+        sharedThreads.length
+          ? `<div class="kpi-label" style="margin:6px 0 4px">Overlapping Sampled Threads (${sharedThreads.length})</div>
+             <div style="display:flex;flex-direction:column;gap:4px">
+               ${sharedThreads.slice(0, 12).map((t) => `<div style="font-size:12px"><span class="post-link" data-post-id="${t.id}" data-post-uuid="${esc(t.uuid || "")}" data-post-month="${esc(t.month || "")}">${esc(t.title)}</span></div>`).join("")}
+             </div>`
+          : `<div class="muted" style="font-size:12px">No shared threads found in their top/removed comment samples.</div>`
+      }
+    </div>
+  `;
+
+  renderCompareCircadianChart("drawerCompareClock", profA.author, profA.hours_24, profB.author, profB.hours_24);
+
+  document.getElementById("cmpSwapBtn")?.addEventListener("click", () => openCompareDrawer(profB.author, profA.author));
+  document.getElementById("cmpOpenA")?.addEventListener("click", () => openAuthorDrawer(profA.author));
+  document.getElementById("cmpOpenB")?.addEventListener("click", () => openAuthorDrawer(profB.author));
 }

@@ -1,14 +1,16 @@
 // Threads & Scores: score-by-age curves per content type, thread lifespans, early-comment advantage, and thread shape.
 
-import { fmtInt } from "../api.js";
+import { authorHtml, esc, fmtInt } from "../api.js";
 import { chartOpts, renderChart } from "../charts.js";
-import { bindSeg, callout, header, kpi, segBar, subtabbed } from "./_ui.js";
+import { bindSeg, callout, header, kpi, mountSortableTable, segBar, subtabbed } from "./_ui.js";
 
 const TABS = [
   { key: "curves", label: "Score by Age" },
   { key: "lifespan", label: "Thread Lifespan" },
   { key: "early", label: "Early-Comment Advantage" },
   { key: "shape", label: "Thread Shape" },
+  { key: "controversy", label: "Ratioed / Flame Wars" },
+  { key: "flairs", label: "By Flair" },
 ];
 
 const TYPES = [
@@ -52,7 +54,9 @@ export function createDynamicsView(ctx, nav) {
     if (tab === "curves") renderCurves(body, D);
     else if (tab === "lifespan") renderLifespan(body, D);
     else if (tab === "early") renderEarly(body, D);
-    else renderShape(body, D);
+    else if (tab === "shape") renderShape(body, D);
+    else if (tab === "controversy") renderControversy(body, D);
+    else renderFlairs(body, D);
   }
 
   function renderCurves(body, D) {
@@ -211,6 +215,76 @@ export function createDynamicsView(ctx, nav) {
       type: "bar",
       data: { labels: d.map((x) => (x.d >= 12 ? "12+" : String(x.d))), datasets: [{ label: "Share", data: d.map((x) => x.pct), backgroundColor: "rgba(52,211,153,.7)" }] },
       options: o,
+    });
+  }
+
+  function renderControversy(body, D) {
+    const cv = D.controversy || {};
+    const byType = cv.by_type || [];
+    const posts = (cv.posts || []).filter((p) => ctx.inSpan(p.day));
+    body.innerHTML = `
+      ${callout(
+        `Because patriots.win does not expose raw downvote counts, <b>comment-to-score ratio</b> (<code>comments / score</code> on threads with 25+ comments) is the clearest signal of a flame-war or pile-on: high-ratio posts attract heavy arguing without matching upvotes.`
+      )}
+      <div class="grid-2" style="align-items:start;grid-template-columns:1fr 1.6fr;margin-bottom:14px">
+        <div>
+          <div class="kpi-label" style="margin-bottom:6px">Comments per 100 post points, by content type</div>
+          <div class="chart-box-sm"><canvas id="dyDownTypeChart"></canvas></div>
+        </div>
+        <div class="table-wrap"><table class="data">
+          <thead><tr><th>Content Type</th><th class="num">Posts</th><th class="num">Comments</th><th class="num">Total Score</th><th class="num">Cmts / 100 pts</th></tr></thead>
+          <tbody>${byType
+            .map((r) => `<tr><td>${esc(TYPE_LBL[r.group] || r.group)}</td><td class="num">${fmtInt(r.posts)}</td><td class="num">${fmtInt(r.comments)}</td><td class="num">${fmtInt(r.score)}</td><td class="num"><b>${r.cmts_per_100pts}</b></td></tr>`)
+            .join("")}</tbody>
+        </table></div>
+      </div>
+      <div class="kpi-label" style="margin-bottom:6px">Most ratioed / flame-war threads (${fmtInt(posts.length)} in span)</div>
+      <div id="dyControvTbl"></div>
+    `;
+    if (byType.length) {
+      const o = chartOpts();
+      o.indexAxis = "y";
+      o.plugins.legend.display = false;
+      renderChart("dyDownTypeChart", {
+        type: "bar",
+        data: { labels: byType.map((r) => TYPE_LBL[r.group] || r.group), datasets: [{ label: "Cmts / 100 pts", data: byType.map((r) => r.cmts_per_100pts), backgroundColor: "rgba(251,113,133,.72)" }] },
+        options: o,
+      });
+    }
+    mountSortableTable(body.querySelector("#dyControvTbl"), {
+      rows: posts,
+      sortKey: "ratio",
+      cols: [
+        { key: "day", label: "Day", render: (p) => `<span class="mono muted">${p.day}</span>` },
+        { key: "title", label: "Post", render: (p) => `<span class="post-link" data-post-id="${p.id}" data-post-uuid="${esc(p.uuid)}" data-post-month="${p.month}">${esc(p.title)}</span>${p.is_stickied ? ' <span class="pill pill-modpet">sticky</span>' : ""}` },
+        { key: "author", label: "OP", render: (p) => authorHtml(p.author, p.tier) },
+        { key: "ratio", label: "Cmts / Pt", num: true, render: (p) => `<span class="sig-pill sig-mod">${p.ratio}×</span>` },
+        { key: "peak_comments", label: "Comments", num: true, render: (p) => fmtInt(p.peak_comments) },
+        { key: "peak_score", label: "Score", num: true, render: (p) => fmtInt(p.peak_score) },
+      ],
+      empty: "No ratioed posts in this span.",
+    });
+  }
+
+  function renderFlairs(body, D) {
+    const flairs = D.flairs || [];
+    body.innerHTML = `
+      ${callout(`Breakdown of every post flair with 25+ posts across the archive—comparing sticky rate, median score, debate intensity (comments per 100 pts), and post removal rate.`)}
+      <div id="dyFlairTbl"></div>
+    `;
+    mountSortableTable(body.querySelector("#dyFlairTbl"), {
+      rows: flairs,
+      sortKey: "posts",
+      cols: [
+        { key: "flair", label: "Flair", render: (f) => `<span class="pill">${esc(f.flair)}</span>` },
+        { key: "posts", label: "Posts", num: true, render: (f) => fmtInt(f.posts) },
+        { key: "stickies", label: "Stickies", num: true, render: (f) => fmtInt(f.stickies) },
+        { key: "sticky_pct", label: "Sticky %", num: true, render: (f) => (f.sticky_pct >= 10 ? `<b style="color:var(--amber)">${f.sticky_pct}%</b>` : `${f.sticky_pct}%`) },
+        { key: "med_score", label: "Med Score", num: true, render: (f) => fmtInt(f.med_score || 0) },
+        { key: "cmts_per_100pts", label: "Cmts/100pt", num: true, render: (f) => (f.cmts_per_100pts != null ? String(f.cmts_per_100pts) : "—") },
+        { key: "removed_pct", label: "Removed %", num: true, render: (f) => (f.removed_pct >= 10 ? `<span style="color:var(--rose)">${f.removed_pct}%</span>` : `${f.removed_pct}%`) },
+      ],
+      empty: "No flair data available yet.",
     });
   }
 

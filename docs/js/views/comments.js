@@ -6,8 +6,10 @@ import { urlBind } from "./_ui.js";
 
 const TABS = [
   { key: "top", label: "Most-Upvoted Comments" },
+  { key: "controversial", label: "Ratioed / Dogpiled" },
   { key: "commenters", label: "Top Commenters" },
   { key: "removals", label: "Most-Removed Users" },
+  { key: "edits", label: "Comment Edits" },
 ];
 
 export function createCommentsView(ctx, nav) {
@@ -190,7 +192,7 @@ export function createCommentsView(ctx, nav) {
           pageSize: 40,
           renderItem: (a) => `<tr>
             <td>${authorHtml(a.author, a.tier, a)}</td>
-            <td>${endStateBadge(a.end_state, a.gone_days)}</td>
+            <td>${endStateBadge(a.end_state, a.gone_days, a.gone_hours)}</td>
             <td class="num">${fmtInt(a.comments)}</td>
             <td class="num">${a.cmts_per_day >= 25 ? `<span class="sig-pill sig-power">${a.cmts_per_day}</span>` : a.cmts_per_day}</td>
             <td class="num">${fmtInt(a.karma)}</td>
@@ -307,7 +309,7 @@ export function createCommentsView(ctx, nav) {
           pageSize: 40,
           renderItem: (a) => `<tr>
             <td>${authorHtml(a.author, a.tier, a)}</td>
-            <td>${endStateBadge(a.end_state, a.gone_days)}</td>
+            <td>${endStateBadge(a.end_state, a.gone_days, a.gone_hours)}</td>
             <td class="num" style="color:var(--rose)">${fmtInt(a.removed)}</td>
             <td class="num">${fmtInt(a.nuked)}</td>
             <td class="num">${fmtInt(a.filter_rem || 0)}</td>
@@ -315,6 +317,50 @@ export function createCommentsView(ctx, nav) {
             <td class="num">${fmtInt(a.comments)}</td>
           </tr>`,
         });
+      } else if (state.tab === "controversial") {
+        const list = ((ctx.manifest.comments_hub || {}).controversial_comments || [])
+          .filter((c) => ctx.inSpan(c.day) && (!q || (c.text || "").toLowerCase().includes(q) || (c.author || "").toLowerCase().includes(q)));
+        b.innerHTML = `<div class="muted" style="font-size:12px;margin-bottom:10px">Comments stuck at <b>0–1 pt</b> (downvoted to the site floor) that provoked the heaviest direct reply storms.</div><div id="controvCmtList"></div><div id="controvCmtSentinel" class="scroll-sentinel">Loading more…</div>`;
+        mountInfiniteList({
+          targetEl: b.querySelector("#controvCmtList"),
+          sentinelEl: b.querySelector("#controvCmtSentinel"),
+          statusEl,
+          items: list,
+          pageSize: 30,
+          emptyHtml: '<div class="muted" style="padding:14px">No ratioed comments in this span.</div>',
+          renderItem: (c) => `<div class="evidence-item">
+              <div class="evidence-meta">
+                <span class="sig-pill sig-mod">${fmtInt(c.replies)} replies · ${c.score} pt</span>
+                ${authorHtml(c.author, c.tier)}
+                <span class="mono muted">${c.day}</span>
+                ${c.is_sticky_post ? '<span class="pill pill-modpet">sticky thread</span>' : ""}
+                <span class="post-link muted" data-post-id="${c.post_id}" data-post-uuid="${esc(c.post_uuid || "")}" data-post-month="${c.month}">on: ${esc(c.post_title)}</span>
+              </div>
+              <div class="evidence-text">${esc(c.text)}</div>
+            </div>`,
+        });
+      } else if (state.tab === "edits") {
+        const es = (ctx.manifest.comments_hub || {}).edit_stats || {};
+        const eds = (es.top_editors || []).filter((a) => !q || a.author.toLowerCase().includes(q));
+        statusEl.textContent = `${fmtInt(eds.length)} heavy editors`;
+        b.innerHTML = `
+          <div class="grid-3" style="margin-bottom:14px">
+            <div class="kpi-tile"><div class="kpi-label">Edited Comments</div><div class="kpi-val">${fmtInt(es.edited || 0)}</div><div class="kpi-note">${es.edit_rate_pct ?? 0}% of all comments</div></div>
+            <div class="kpi-tile"><div class="kpi-label">Edited → Removed</div><div class="kpi-val" style="color:var(--rose)">${es.edited_rem_pct ?? 0}%</div><div class="kpi-note">${fmtInt(es.edited_removed || 0)} edited comments removed</div></div>
+            <div class="kpi-tile"><div class="kpi-label">Unedited → Removed</div><div class="kpi-val">${es.unedited_rem_pct ?? 0}%</div><div class="kpi-note">baseline removal rate</div></div>
+          </div>
+          <div class="kpi-label" style="margin-bottom:6px">Accounts with highest edit rate (40+ comments, ≥5% edited)</div>
+          <div class="table-wrap sticky-head"><table class="data">
+            <thead><tr><th>User</th><th>Status</th><th class="num">Edit %</th><th class="num">Comments</th><th class="num">Rem %</th></tr></thead>
+            <tbody>${eds.map((a) => `<tr>
+              <td>${authorHtml(a.author, a.tier)}</td>
+              <td>${endStateBadge(a.end_state, a.gone_days, a.gone_hours)}</td>
+              <td class="num"><b style="color:var(--cyan)">${a.edit_pct}%</b></td>
+              <td class="num">${fmtInt(a.comments)}</td>
+              <td class="num">${a.rem_rate >= 10 ? `<span style="color:var(--rose)">${a.rem_rate}%</span>` : a.rem_rate + "%"}</td>
+            </tr>`).join("") || '<tr><td colspan="5" class="muted">No edit data available yet.</td></tr>'}</tbody>
+          </table></div>
+        `;
       } else {
         const list = [...spanTop]
           .sort((a, b) => b.score - a.score)

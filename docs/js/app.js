@@ -25,7 +25,7 @@ import {
   resetSessionBytes,
 } from "./api.js";
 import { destroyAllCharts } from "./charts.js";
-import { closeDrawer, getDrawerLink, initDrawer, openAuthorDrawer, openHandleDrawer, openPostDrawer } from "./drawer.js";
+import { closeDrawer, getDrawerLink, initDrawer, openAuthorDrawer, openCompareDrawer, openHandleDrawer, openPostDrawer } from "./drawer.js";
 import { createOverviewView } from "./views/overview.js";
 import { createVitalityView } from "./views/vitality.js";
 import { createDailyView } from "./views/daily.js";
@@ -491,7 +491,10 @@ async function boot() {
         if (q.open) {
           const [kind, ...rest] = q.open.split(":");
           if (kind === "u") openAuthorDrawer(rest.join(":"));
-          else if (kind === "x") openHandleDrawer(rest.join(":"));
+          else if (kind === "c") {
+            const [uA, ...uB] = rest;
+            if (uA && uB.length) openCompareDrawer(uA, uB.join(":"));
+          } else if (kind === "x") openHandleDrawer(rest.join(":"));
           else if (kind === "p") openPostDrawer({ id: Number(rest[0]), month: rest[1], uuid: rest.slice(2).join(":") });
         } else closeDrawer();
       } finally {
@@ -560,8 +563,32 @@ async function boot() {
       localStorage.setItem("pdw3_tags", tagBox.checked ? "1" : "0");
     });
 
-    // Global click delegation for users & posts
+    // Global click delegation for users, copy links, compare pairs & posts
     document.body.addEventListener("click", (e) => {
+      const cpEl = e.target.closest("[data-copy-hash]");
+      if (cpEl) {
+        e.stopPropagation();
+        const hash = cpEl.dataset.copyHash;
+        const full = hash === "__CURRENT__"
+          ? location.href
+          : `${location.origin}${location.pathname}${hash.startsWith("#") ? hash : "#" + hash}`;
+        navigator.clipboard?.writeText(full).catch(() => {});
+        const orig = cpEl.textContent;
+        cpEl.textContent = "Copied!";
+        cpEl.classList.add("copied");
+        setTimeout(() => {
+          cpEl.textContent = orig;
+          cpEl.classList.remove("copied");
+        }, 1200);
+        return;
+      }
+      const cmpEl = e.target.closest("[data-cmp-pair]");
+      if (cmpEl) {
+        e.stopPropagation();
+        const [a, b] = cmpEl.dataset.cmpPair.split("|");
+        if (a && b) openCompareDrawer(a, b);
+        return;
+      }
       const aEl = e.target.closest(".author-link[data-author]");
       if (aEl) {
         e.stopPropagation();
@@ -590,46 +617,203 @@ async function boot() {
       }
     });
 
-    // Quick user search ('/' shortcut) — uses binary table.bin (~150 KB gz for all profiled users)
+    // Omni-Search Palette ('/' shortcut) — users, @X handles, domains, topics & views with keyboard navigation
     const qsInput = document.getElementById("quickSearch");
     const qsRes = document.getElementById("quickSearchResults");
+    let qsItems = [];
+    let qsIdx = -1;
+    let qsSeq = 0;
+
+    const VIEW_JUMP_LIST = [
+      { label: "Overview", meta: "Key findings & daily chart", go: "overview" },
+      { label: "Macro Trends", meta: "Weekly vitality & turnover", go: "vitality" },
+      { label: "Timespan Explorer", meta: "Hourly/daily inspector", go: "daily" },
+      { label: "Sticky Economy", meta: "Value, timing, repost races, modpets", go: "sticky" },
+      { label: "Moderation", meta: "Removals, reply targets, nukes, ban triggers", go: "moderation" },
+      { label: "Campaigns & Evasion", meta: "Raid scripts, evasion chains, swarms", go: "campaigns" },
+      { label: "User Directory", meta: "All profiled users & moderators", go: "authors" },
+      { label: "Bots & Shills", meta: "Clockwork, batch, copy-paste, snipers", go: "bots" },
+      { label: "Burners & Walkaways", meta: "Banned, muzzled, silent departures", go: "burners" },
+      { label: "Community Health", meta: "Retention cohorts & voice share", go: "community" },
+      { label: "Threads & Scores", meta: "Score curves, controversy, flair", go: "dynamics" },
+      { label: "Domains & X (@)", meta: "Link sources & @X handles", go: "domains" },
+      { label: "Top Comments", meta: "Upvoted, controversial, removed", go: "comments" },
+      { label: "Narrative Pulse", meta: "Emerging topics & story timeline", go: "narratives" },
+    ];
+
+    function activateQsItem(item) {
+      if (!item) return;
+      if (item.kind === "user") openAuthorDrawer(item.val);
+      else if (item.kind === "x") openHandleDrawer(item.val);
+      else if (item.kind === "domain") {
+        nav.go("domains");
+      } else if (item.kind === "topic") {
+        location.hash = `#/narratives/Emerging?selectedTerm=${encodeURIComponent(item.val)}`;
+      } else if (item.kind === "view") {
+        nav.go(item.val);
+      }
+      qsRes.classList.add("hidden");
+      qsInput.value = "";
+      qsIdx = -1;
+    }
+
+    function syncQsHighlight() {
+      const nodes = qsRes.querySelectorAll(".qs-item[data-qi]");
+      nodes.forEach((n, i) => {
+        n.classList.toggle("active", i === qsIdx);
+        if (i === qsIdx) n.scrollIntoView({ block: "nearest" });
+      });
+    }
 
     qsInput.addEventListener("input", async () => {
-      const q = qsInput.value.trim().toLowerCase();
+      const mySeq = ++qsSeq;
+      const raw = qsInput.value.trim();
+      const q = raw.toLowerCase();
       if (!q) {
         qsRes.classList.add("hidden");
+        qsItems = [];
+        qsIdx = -1;
         return;
       }
-      if (!ctx._loaded.authorTable) {
-        qsRes.innerHTML = `<div class="qs-item muted">Loading user table…</div>`;
+
+      const wantHandle = q.startsWith("@");
+      const cleanQ = wantHandle ? q.slice(1) : q;
+      const wantDomain = q.includes(".") && !wantHandle;
+
+      const loaders = [];
+      if (!ctx._loaded.authorTable && !wantHandle) loaders.push(ctx.ensureAuthorTable());
+      if (!ctx._loaded.domains && (wantHandle || wantDomain || q.length >= 3)) loaders.push(ctx.ensureDomains());
+      if (loaders.length) {
+        qsRes.innerHTML = `<div class="qs-item muted">Searching archive…</div>`;
         qsRes.classList.remove("hidden");
-        await ctx.ensureAuthorTable();
+        await Promise.all(loaders).catch(() => {});
+        if (mySeq !== qsSeq) return;
       }
-      const matches = [];
-      for (let i = 0; i < ctx.authorTable.length && matches.length < 14; i++) {
-        if (ctx.authorTable[i].author.toLowerCase().includes(q)) matches.push(ctx.authorTable[i]);
+
+      const groups = [];
+      const flat = [];
+
+      // 1. Views & subtabs
+      if (!wantHandle) {
+        const vMatches = VIEW_JUMP_LIST.filter(
+          (v) => v.label.toLowerCase().includes(q) || v.meta.toLowerCase().includes(q) || v.go.includes(q)
+        ).slice(0, 4);
+        if (vMatches.length) {
+          const rows = vMatches.map((v) => {
+            const idx = flat.length;
+            flat.push({ kind: "view", val: v.go });
+            return `<div class="qs-item" data-qi="${idx}"><span><span class="qs-kind qs-k-view">view</span> <b>${esc(v.label)}</b></span><span class="muted" style="font-size:11px">${esc(v.meta)}</span></div>`;
+          });
+          groups.push({ title: "Views", html: rows.join("") });
+        }
       }
-      if (!matches.length) {
-        qsRes.innerHTML = `<div class="qs-item muted">No profiled user matching "${esc(q)}"</div>`;
+
+      // 2. Users (prefix matches first, then substring)
+      if (!wantHandle && ctx.authorTable.length) {
+        const pref = [];
+        const sub = [];
+        for (let i = 0; i < ctx.authorTable.length && pref.length + sub.length < 24; i++) {
+          const a = ctx.authorTable[i];
+          const lo = a.author.toLowerCase();
+          if (lo.startsWith(q)) pref.push(a);
+          else if (lo.includes(q)) sub.push(a);
+        }
+        const uMatches = pref.concat(sub).slice(0, 8);
+        if (uMatches.length) {
+          const rows = uMatches.map((a) => {
+            const idx = flat.length;
+            flat.push({ kind: "user", val: a.author });
+            return `<div class="qs-item" data-qi="${idx}"><span><b>${esc(a.author)}</b> ${privPill(a.tier)}</span><span>${endStateBadge(a.end_state, a.gone_days, a.gone_hours)}</span></div>`;
+          });
+          groups.push({ title: "Users", html: rows.join("") });
+        }
+      }
+
+      // 3. @X Handles
+      if (ctx._loaded.domains && ctx.manifest.domains?.top_x_handles) {
+        const xSrc = ctx.manifest.domains.top_x_handles;
+        const xMatches = xSrc
+          .filter((x) => !cleanQ || x.handle.toLowerCase().includes(cleanQ))
+          .slice(0, wantHandle ? 10 : 4);
+        if (xMatches.length) {
+          const rows = xMatches.map((x) => {
+            const idx = flat.length;
+            flat.push({ kind: "x", val: x.handle });
+            return `<div class="qs-item" data-qi="${idx}"><span><span class="qs-kind qs-k-x">@X</span> <b class="mono">@${esc(x.handle)}</b></span><span class="mono muted" style="font-size:11px">${fmtInt(x.posts)} posts · ${fmtInt(x.stickies)}★</span></div>`;
+          });
+          groups.push({ title: "X Handles", html: rows.join("") });
+        }
+      }
+
+      // 4. Topics & Stories (emerging from core + full narratives if loaded)
+      if (!wantHandle) {
+        const termPool = ctx._loaded.narratives && ctx.manifest.narratives?.terms
+          ? ctx.manifest.narratives.terms
+          : (ctx.manifest.headlines?.emerging?.terms || []);
+        const tMatches = termPool
+          .filter((t) => (t.term || "").toLowerCase().includes(q) || (t.category || "").toLowerCase().includes(q))
+          .slice(0, 5);
+        if (tMatches.length) {
+          const rows = tMatches.map((t) => {
+            const idx = flat.length;
+            flat.push({ kind: "topic", val: t.term });
+            return `<div class="qs-item" data-qi="${idx}"><span><span class="qs-kind qs-k-topic">topic</span> <b>${esc(t.term)}</b></span><span class="muted" style="font-size:11px">${esc(t.category || "")}</span></div>`;
+          });
+          groups.push({ title: "Narratives & Stories", html: rows.join("") });
+        }
+      }
+
+      // 5. Domains
+      if (ctx._loaded.domains && ctx.manifest.domains?.top_domains && !wantHandle) {
+        const dMatches = ctx.manifest.domains.top_domains
+          .filter((d) => d.domain.toLowerCase().includes(q))
+          .slice(0, 4);
+        if (dMatches.length) {
+          const rows = dMatches.map((d) => {
+            const idx = flat.length;
+            flat.push({ kind: "domain", val: d.domain });
+            return `<div class="qs-item" data-qi="${idx}"><span><span class="qs-kind qs-k-dom">web</span> <b class="mono">${esc(d.domain)}</b></span><span class="mono muted" style="font-size:11px">${fmtInt(d.posts)} posts</span></div>`;
+          });
+          groups.push({ title: "Domains", html: rows.join("") });
+        }
+      }
+
+      qsItems = flat;
+      qsIdx = flat.length ? 0 : -1;
+      if (!groups.length) {
+        qsRes.innerHTML = `<div class="qs-item muted">No matches for "${esc(raw)}"</div>`;
       } else {
-        qsRes.innerHTML = matches
-          .map(
-            (a) => `<div class="qs-item" data-qs-author="${esc(a.author)}">
-              <span><b>${esc(a.author)}</b> ${privPill(a.tier)}</span>
-              <span>${endStateBadge(a.end_state, a.gone_days)}</span>
-            </div>`
-          )
+        qsRes.innerHTML = groups
+          .map((g) => `<div class="qs-group-lbl">${g.title}</div>${g.html}`)
           .join("");
+        syncQsHighlight();
       }
       qsRes.classList.remove("hidden");
     });
 
+    qsInput.addEventListener("keydown", (e) => {
+      if (qsRes.classList.contains("hidden") || !qsItems.length) return;
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        qsIdx = (qsIdx + 1) % qsItems.length;
+        syncQsHighlight();
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        qsIdx = (qsIdx - 1 + qsItems.length) % qsItems.length;
+        syncQsHighlight();
+      } else if (e.key === "Enter" && qsIdx >= 0) {
+        e.preventDefault();
+        activateQsItem(qsItems[qsIdx]);
+      } else if (e.key === "Escape") {
+        qsRes.classList.add("hidden");
+        qsInput.blur();
+      }
+    });
+
     qsRes.addEventListener("click", (e) => {
-      const item = e.target.closest("[data-qs-author]");
+      const item = e.target.closest("[data-qi]");
       if (!item) return;
-      openAuthorDrawer(item.dataset.qsAuthor);
-      qsRes.classList.add("hidden");
-      qsInput.value = "";
+      activateQsItem(qsItems[Number(item.dataset.qi)]);
     });
 
     document.addEventListener("click", (e) => {

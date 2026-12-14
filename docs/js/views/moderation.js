@@ -8,6 +8,7 @@ const TABS = [
   { key: "trends", label: "Removal Mix" },
   { key: "targets", label: "Reply Targets" },
   { key: "nukes", label: "Nuke Events" },
+  { key: "ban_triggers", label: "Ban Triggers" },
   { key: "threads", label: "Most-Removed Threads" },
   { key: "age", label: "By Account Age" },
 ];
@@ -16,7 +17,7 @@ const GROUP_LBL = { mod: "Moderators", modpet: "Modpets", other: "Everyone else"
 
 export function createModerationView(ctx, nav) {
   const st = subtabbed(TABS, "trends");
-  const ui = { tgtGroup: "all" };
+  const ui = { tgtGroup: "all", nukeWeek: "" };
 
   function render(el) {
     st.state.container = el;
@@ -47,6 +48,7 @@ export function createModerationView(ctx, nav) {
     if (tab === "trends") renderTrends(body, D);
     else if (tab === "targets") renderTargets(body, D);
     else if (tab === "nukes") renderNukes(body, D);
+    else if (tab === "ban_triggers") renderBanTriggers(body, D);
     else if (tab === "threads") renderThreads(body, D);
     else renderAge(body, D);
   }
@@ -104,6 +106,18 @@ export function createModerationView(ctx, nav) {
     o.scales.x.stacked = true;
     o.scales.y.stacked = true;
     o.scales.y1 = { position: "right", grid: { drawOnChartArea: false }, ticks: { color: "#fb7185", callback: (v) => `${v}%`, font: { family: "'IBM Plex Mono', monospace", size: 10 } } };
+    o.onClick = (_e, els) => {
+      if (!els.length) return;
+      const wk = w[els[0].index]?.week;
+      if (!wk) return;
+      ui.nukeWeek = wk;
+      st.setSubtab("nukes");
+      nav?.syncSubtabs?.();
+    };
+    o.onHover = (e, els) => {
+      if (e?.native?.target) e.native.target.style.cursor = els.length ? "pointer" : "default";
+    };
+    o.plugins.tooltip.callbacks = { footer: () => "Click bar to inspect that week's Nuke Events" };
     renderChart("mdTrendChart", {
       type: "bar",
       data: {
@@ -189,25 +203,92 @@ export function createModerationView(ctx, nav) {
   }
 
   function renderNukes(body, D) {
-    const rows = D.nuke_events.filter((n) => ctx.inSpan(n.day));
+    const wkStart = ui.nukeWeek ? weekStart(ui.nukeWeek) : "";
+    const wkEnd = wkStart ? (() => { const d = new Date(wkStart + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + 6); return d.toISOString().slice(0, 10); })() : "";
+    const rows = D.nuke_events.filter((n) => ctx.inSpan(n.day) && (!wkStart || (n.day >= wkStart && n.day <= wkEnd)));
     body.innerHTML = `
-      ${callout(`A <b>nuke event</b> is one account having 5+ comments nuked on the same UTC day (grouped by comment date, since removal time isn't recorded). Lifespan is from the account's first to last comment in the archive.`)}
+      ${callout(`A <b>nuke event</b> is one account having 5+ comments nuked on the same UTC day (grouped by comment date, since removal time isn't recorded). Lifespan is from the account's first to last comment in the archive. Click any day to open it in Timespan Explorer.`)}
+      ${wkStart ? `<div style="margin-bottom:10px"><button class="filter-chip" id="clearNukeWk">Week ${esc(ui.nukeWeek)} (${wkStart} → ${wkEnd}) ✕</button></div>` : ""}
       <div id="nukeTable"></div>
     `;
+    body.querySelector("#clearNukeWk")?.addEventListener("click", () => {
+      ui.nukeWeek = "";
+      renderNukes(body, D);
+    });
     mountSortableTable(body.querySelector("#nukeTable"), {
       rows,
       sortKey: "day",
       cols: [
-        { key: "day", label: "Day", render: (n) => `<span class="mono">${n.day}</span>` },
+        { key: "day", label: "Day", render: (n) => `<span class="link-go mono" data-open-day="${n.day}" title="Open day in Timespan Explorer">${n.day}</span>` },
         { key: "author", label: "Account", render: (n) => authorHtml(n.author, n.tier) },
         { key: "nuked", label: "Nuked", num: true, render: (n) => `<span style="color:var(--rose);font-weight:600">${fmtInt(n.nuked)}</span>` },
         { key: "span_min", label: "Comment window", num: true, render: (n) => fmtHours(n.span_min / 60) },
         { key: "total_cmts", label: "Total cmts", num: true, render: (n) => fmtInt(n.total_cmts) },
         { key: "lifespan_d", label: "Lifespan", num: true, render: (n) => fmtHours(n.lifespan_d * 24) },
-        { key: "end_state", label: "Status", sort: false, render: (n) => endStateBadge(n.end_state, n.gone_days) },
+        { key: "end_state", label: "Status", sort: false, render: (n) => endStateBadge(n.end_state, n.gone_days, n.gone_hours) },
       ],
       empty: "No nuke events in the selected span.",
     });
+    body.querySelectorAll("[data-open-day]").forEach((el) =>
+      el.addEventListener("click", () => nav?.openDay?.(el.dataset.openDay))
+    );
+  }
+
+  function renderBanTriggers(body, D) {
+    const bt = D.ban_triggers || {};
+    const threads = (bt.threads || []).filter((t) => ctx.inSpan(t.day));
+    const kws = bt.keywords || [];
+    body.innerHTML = `
+      ${callout(
+        `Tracks what confirmed <b>banned / nuked</b> accounts were doing in their final 48 hours before going dark (${fmtInt(bt.preban_docs || 0)} surviving pre-ban comments). Threads with 3+ soon-to-be-banned accounts highlight ban-wave flashpoints; words are ranked by over-representation vs. the sitewide comment baseline.`
+      )}
+      <div class="grid-2" style="align-items:start;grid-template-columns:1.5fr 1fr;margin-bottom:14px">
+        <div>
+          <div class="kpi-label" style="margin-bottom:6px">Ban-wave flashpoint threads (3+ accounts banned within 48h of commenting)</div>
+          <div id="btThreads"></div>
+        </div>
+        <div>
+          <div class="kpi-label" style="margin-bottom:6px">Pre-ban 48h vocabulary lift (vs. site baseline)</div>
+          ${kws.length ? `<div class="chart-box-sm" style="margin-bottom:10px"><canvas id="btKwChart"></canvas></div>` : ""}
+          <div id="btKws"></div>
+        </div>
+      </div>
+    `;
+    mountSortableTable(body.querySelector("#btThreads"), {
+      rows: threads,
+      sortKey: "banned_users",
+      cols: [
+        { key: "day", label: "Day", render: (t) => `<span class="mono muted">${t.day}</span>` },
+        { key: "title", label: "Thread", render: (t) => `<span class="post-link" data-post-id="${t.id}" data-post-uuid="${esc(t.uuid)}" data-post-month="${t.month}">${esc(t.title)}</span>${t.is_stickied ? ' <span class="pill pill-modpet">sticky</span>' : ""}` },
+        { key: "banned_users", label: "Banned accts", num: true, render: (t) => `<span style="color:var(--rose);font-weight:600">${fmtInt(t.banned_users)}</span>` },
+        { key: "peak_comments", label: "Cmts", num: true, render: (t) => fmtInt(t.peak_comments) },
+        { key: "sample_users", label: "Sample accounts", sort: false, render: (t) => (t.sample_users || []).slice(0, 4).map((u) => `<span class="author-link mono" style="font-size:11px" data-author="${esc(u)}">${esc(u)}</span>`).join(", ") },
+      ],
+      empty: "No multi-account ban-trigger threads in this span.",
+    });
+    mountSortableTable(body.querySelector("#btKws"), {
+      rows: kws,
+      sortKey: "lift",
+      pageSize: 15,
+      cols: [
+        { key: "word", label: "Word", render: (k) => `<span class="mono"><b>${esc(k.word)}</b></span>` },
+        { key: "lift", label: "× baseline", num: true, render: (k) => `<span class="sig-pill sig-mod">${k.lift}×</span>` },
+        { key: "preban_hits", label: "Pre-ban hits", num: true, render: (k) => fmtInt(k.preban_hits) },
+      ],
+      empty: "Not enough surviving pre-ban text.",
+    });
+    if (kws.length) {
+      const top = kws.slice(0, 12);
+      const o = chartOpts();
+      o.indexAxis = "y";
+      o.plugins.legend.display = false;
+      o.scales.x.ticks.callback = (v) => `${v}×`;
+      renderChart("btKwChart", {
+        type: "bar",
+        data: { labels: top.map((k) => k.word), datasets: [{ label: "Lift vs baseline", data: top.map((k) => k.lift), backgroundColor: "rgba(251,113,133,.72)" }] },
+        options: o,
+      });
+    }
   }
 
   function renderThreads(body, D) {

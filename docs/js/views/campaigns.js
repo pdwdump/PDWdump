@@ -1,11 +1,12 @@
 // Campaigns & Evasion: identical comment scripts posted by many accounts, ban-evasion chains, and generated usernames.
 
-import { authorHtml, esc, fmtInt } from "../api.js";
-import { bindSeg, callout, fmtDateMs, fmtHours, header, kpi, mountSortableTable, segBar, subtabbed } from "./_ui.js";
+import { authorHtml, esc, fmtInt, xHandleHtml } from "../api.js";
+import { bindSeg, callout, copyLinkBtn, fmtDateMs, fmtHours, header, kpi, mountSortableTable, segBar, subtabbed } from "./_ui.js";
 
 const TABS = [
   { key: "campaigns", label: "Coordinated Scripts" },
   { key: "chains", label: "Evasion Chains" },
+  { key: "swarms", label: "Swarms & Cascades" },
   { key: "names", label: "Generated Names" },
 ];
 
@@ -45,6 +46,7 @@ export function createCampaignsView(ctx, nav) {
     const body = el.querySelector("#cpBody");
     if (tab === "campaigns") renderCampaigns(body, D);
     else if (tab === "chains") renderChains(body, D);
+    else if (tab === "swarms") renderSwarms(body, D);
     else renderNames(body, D);
   }
 
@@ -92,7 +94,10 @@ export function createCampaignsView(ctx, nav) {
         ${c.generated ? `<span class="sig-pill sig-mod">${c.generated} generated names</span>` : ""}
         <span class="sig-pill ${c.acct_removed_pct >= 30 ? "sig-mod" : ""}">acct removed ${c.acct_removed_pct}%</span>
         ${heavy.length ? `<span class="muted" style="font-size:11px">+${heavy.length} regulars quoting</span>` : ""}
-        <button class="btn btn-sm" data-toggle-camp="${c.rank}" style="margin-left:auto">${open ? "Hide accounts" : "Show accounts"}</button>
+        <div style="margin-left:auto;display:flex;align-items:center;gap:6px">
+          ${copyLinkBtn(`#/campaigns/campaigns?camp=${c.rank}`, `Copy link to campaign #${c.rank + 1}`)}
+          <button class="btn btn-sm" data-toggle-camp="${c.rank}">${open ? "Hide accounts" : "Show accounts"}</button>
+        </div>
       </div>
       ${c.texts.slice(0, open ? 6 : 2).map((t) => `<div class="script-text">${esc(t)}</div>`).join("")}
       ${
@@ -127,11 +132,15 @@ export function createCampaignsView(ctx, nav) {
         D.chains.length
           ? D.chains
               .map(
-                (ch, i) => `<div class="campaign-card">
+                (ch, i) => `<div class="campaign-card" id="chainCard${i}">
                   <div class="cc-head">
                     <span class="mono muted">Chain #${i + 1}</span>
                     <b>${ch.length} accounts</b>
                     <span class="mono muted" style="font-size:11.5px">${fmtDateMs(ch.first_ms, true)} → ${fmtDateMs(ch.last_ms, true)} · ${fmtInt(ch.total_cmts)} comments · ${ch.removed_pct}% removed</span>
+                    <div style="margin-left:auto;display:flex;align-items:center;gap:6px">
+                      ${ch.accounts.length >= 2 ? `<button class="btn btn-sm" data-cmp-pair="${esc(ch.accounts[0].author)}|${esc(ch.accounts[1].author)}" title="Compare first two accounts side-by-side">Compare 1↔2</button>` : ""}
+                      ${copyLinkBtn(`#/campaigns/chains?chain=${i}`, `Copy link to chain #${i + 1}`)}
+                    </div>
                   </div>
                   <div class="chain-strip">
                     ${ch.accounts
@@ -152,6 +161,50 @@ export function createCampaignsView(ctx, nav) {
           : '<div class="muted">No evasion chains detected.</div>'
       }
     `;
+  }
+
+  function renderSwarms(body, D) {
+    const swarms = D.swarms || [];
+    const cascades = (D.cascades || []).filter((c) => ctx.inSpan(c.day));
+    body.innerHTML = `
+      ${callout(
+        `<b>Behavioral coordination without identical text.</b> <i>Thread Swarms</i> finds non-mod account pairs (excluding >1,500-cmt regulars) that repeatedly comment in the same thread within <b>5 minutes</b> of each other at ≥4× random chance. <i>Link Cascades</i> catches the exact same URL/tweet submitted by 3+ accounts within <b>20 minutes</b>.`
+      )}
+      <div class="kpi-label" style="margin-bottom:6px">Coordinated thread-swarming pairs (${fmtInt(swarms.length)})</div>
+      <div id="cpSwarmTbl" style="margin-bottom:16px"></div>
+      <div class="kpi-label" style="margin-bottom:6px">Rapid multi-account link cascades (${fmtInt(cascades.length)} in span)</div>
+      <div id="cpCascTbl"></div>
+    `;
+    mountSortableTable(body.querySelector("#cpSwarmTbl"), {
+      rows: swarms,
+      sortKey: "co_threads",
+      cols: [
+        { key: "u1", label: "Account A", render: (r) => authorHtml(r.u1, r.tier1) },
+        { key: "u2", label: "Account B", render: (r) => authorHtml(r.u2, r.tier2) },
+        { key: "co_threads", label: "5m Co-Threads", num: true, render: (r) => `<b style="color:var(--rose)">${fmtInt(r.co_threads)}</b>` },
+        { key: "med_gap_s", label: "Med Gap", num: true, render: (r) => `${r.med_gap_s}s` },
+        { key: "lift", label: "× Random", num: true, render: (r) => `<span class="sig-pill sig-mod">${r.lift}×</span>` },
+        { key: "u1_threads", label: "A / B Threads", num: true, render: (r) => `<span class="muted">${fmtInt(r.u1_threads)} / ${fmtInt(r.u2_threads)}</span>` },
+        { key: "cmp", label: "Compare", sort: false, render: (r) => `<button type="button" class="btn btn-sm" data-cmp-pair="${esc(r.u1)}|${esc(r.u2)}">Compare ↔</button>` },
+      ],
+      empty: "No high-lift thread swarms detected.",
+    });
+    mountSortableTable(body.querySelector("#cpCascTbl"), {
+      rows: cascades,
+      sortKey: "accounts",
+      cols: [
+        { key: "day", label: "Day", render: (c) => `<span class="mono muted">${c.day}</span>` },
+        { key: "title", label: "Story", render: (c) => {
+          const p0 = c.posts?.[0];
+          const ttl = p0 ? `<span class="post-link" data-post-id="${p0.id}" data-post-uuid="${esc(p0.uuid || "")}" data-post-month="${p0.month}">${esc(c.title)}</span>` : esc(c.title);
+          return `${ttl}${c.stickied ? ' <span class="pill pill-modpet">sticky</span>' : ""}${c.x_handle ? " " + xHandleHtml(c.x_handle) : ""}`;
+        } },
+        { key: "accounts", label: "Accts", num: true, render: (c) => `<b style="color:var(--amber)">${c.accounts}</b>` },
+        { key: "span_s", label: "Burst", num: true, render: (c) => (c.span_s < 60 ? `${c.span_s}s` : `${(c.span_s / 60).toFixed(1)}m`) },
+        { key: "posts", label: "Submitters (+offset)", sort: false, render: (c) => (c.posts || []).map((p) => `<span class="author-link mono" style="font-size:11px" data-author="${esc(p.author)}">${esc(p.author)}</span><span class="muted mono" style="font-size:10px">(+${p.dt_s}s${p.sticky ? "★" : ""})</span>`).join(", ") },
+      ],
+      empty: "No rapid link cascades in this span.",
+    });
   }
 
   function renderNames(body, D) {

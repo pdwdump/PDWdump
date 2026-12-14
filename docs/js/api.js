@@ -100,9 +100,11 @@ const END_STATES = ["active", "banned", "muzzled", "silent"];
 export function decodeAuthorTableBin(buf) {
   const bytes = new Uint8Array(buf);
   const dv = new DataView(buf);
-  if (bytes[0] !== 80 || bytes[1] !== 68 || bytes[2] !== 87 || bytes[3] !== 51) {
-    throw new Error("Invalid table.bin magic (expected PDW3)");
+  const magicVer = bytes[3];
+  if (bytes[0] !== 80 || bytes[1] !== 68 || bytes[2] !== 87 || (magicVer !== 51 && magicVer !== 52)) {
+    throw new Error("Invalid table.bin magic (expected PDW3/PDW4)");
   }
+  const hasGoneHours = magicVer >= 52;
   const n = dv.getUint32(4, true);
   const w = dv.getUint16(8, true);
   const metaLen = dv.getUint32(10, true);
@@ -142,6 +144,7 @@ export function decodeAuthorTableBin(buf) {
   const tagMask = readU16();
   const endCode = readU8();
   const goneDays = readU16();
+  const goneHours = hasGoneHours ? readU16() : null;
   const firstDayIdx = readU16();
   const lastDayIdx = readU16();
   const posts = readU32();
@@ -217,6 +220,7 @@ export function decodeAuthorTableBin(buf) {
       tags,
       end_state: END_STATES[endCode[i]] || "active",
       gone_days: goneDays[i],
+      gone_hours: goneHours ? goneHours[i] : goneDays[i] * 24,
       first_day: days[firstDayIdx[i]] || "",
       last_day: days[lastDayIdx[i]] || "",
       posts: posts[i],
@@ -554,17 +558,18 @@ export function privPill(tier) {
   return `<span class="pill priv-pill pill-${esc(tier)}" title="${esc(tips[tier] || tier)}">${esc(tier)}</span>`;
 }
 
-export function endStateBadge(endState, goneDays = 0) {
+export function endStateBadge(endState, goneDays = 0, goneHours = null) {
   if (!endState || endState === "active") {
     return `<span class="pill state-active" title="Active within last 10 days">active</span>`;
   }
+  const dur = goneHours != null && goneHours < 48 ? (goneHours < 1 ? "<1h" : `${goneHours}h`) : `${goneDays}d`;
   if (endState === "banned") {
-    return `<span class="pill state-banned" title="Final comments wiped by mod nuke/removal; dark ${goneDays}d">banned · ${goneDays}d</span>`;
+    return `<span class="pill state-banned" title="Final comments wiped by mod nuke/removal; dark ${dur}">banned · ${dur}</span>`;
   }
   if (endState === "muzzled") {
-    return `<span class="pill state-muzzled" title="Final comments caught by communityFilter / Pending automod; dark ${goneDays}d">muzzled · ${goneDays}d</span>`;
+    return `<span class="pill state-muzzled" title="Final comments caught by communityFilter / Pending automod; dark ${dur}">muzzled · ${dur}</span>`;
   }
-  return `<span class="pill state-silent" title="Cleanly stopped posting/commenting with no nuke/ban signature; dark ${goneDays}d">silent · ${goneDays}d</span>`;
+  return `<span class="pill state-silent" title="Cleanly stopped posting/commenting with no nuke/ban signature; dark ${dur}">silent · ${dur}</span>`;
 }
 
 export function manyRemovalsBadge(prof) {

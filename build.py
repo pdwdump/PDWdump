@@ -107,7 +107,7 @@ def _write_table_bin(path: Path, all_by_vol: list[dict], n_weeks: int) -> int:
         return m
 
     buf = bytearray()
-    buf += b"PDW3"
+    buf += b"PDW4"
     buf += struct.pack("<IHI", n, n_weeks, len(meta_bytes))
     buf += meta_bytes
 
@@ -115,6 +115,7 @@ def _write_table_bin(path: Path, all_by_vol: list[dict], n_weeks: int) -> int:
     buf += _u16(_tmask(a.get("tags")) for a in all_by_vol)
     buf += _u8(_END_STATE_CODE.get(a.get("end_state", "active"), 0) for a in all_by_vol)
     buf += _u16(a.get("gone_days", 0) for a in all_by_vol)
+    buf += _u16(a.get("gone_hours", (a.get("gone_days", 0) or 0) * 24) for a in all_by_vol)
     buf += _u16(day_map[a.get("first_day", "")] for a in all_by_vol)
     buf += _u16(day_map[a.get("last_day", "")] for a in all_by_vol)
     buf += _u32(a.get("posts", 0) for a in all_by_vol)

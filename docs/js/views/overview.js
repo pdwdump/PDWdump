@@ -11,9 +11,15 @@ import {
 } from "../api.js";
 import { renderSpanDailyChart } from "../charts.js";
 
+import { copyLinkBtn } from "./_ui.js";
+
 function findingTile({ kicker, big, bigColor, line, note, go, goLabel }) {
+  const hash = go ? `#/${go.replace(":", "/")}` : "";
   return `<div class="finding">
-    <div class="finding-kicker">${kicker}</div>
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:6px">
+      <div class="finding-kicker">${kicker}</div>
+      ${hash ? copyLinkBtn(hash, `Copy link to ${goLabel || kicker}`) : ""}
+    </div>
     <div class="finding-big" style="color:${bigColor || "var(--ink)"}">${big}</div>
     <div class="finding-line">${line}</div>
     ${note ? `<div class="finding-note">${note}</div>` : ""}
@@ -261,7 +267,7 @@ export function createOverviewView(ctx, nav) {
               .map(
                 (a) => `<tr>
                   <td>${authorHtml(a.author, a.tier, a)}</td>
-                  <td>${endStateBadge(a.end_state, a.gone_days)}</td>
+                  <td>${endStateBadge(a.end_state, a.gone_days, a.gone_hours)}</td>
                   <td>${weekStripHtml(a.weekly, ctx.manifest.weeks)}</td>
                   <td class="num muted">${a.first_day.slice(5)} → ${a.last_day.slice(5)}</td>
                   <td class="num">${fmtInt(a.posts + a.comments)}</td>
@@ -276,7 +282,7 @@ export function createOverviewView(ctx, nav) {
       </div>
     `;
 
-    renderSpanDailyChart("ovDailyChart", days, (clickedDay) => nav.openDay(clickedDay));
+    renderSpanDailyChart("ovDailyChart", days, (clickedDay) => nav.openDay(clickedDay), ctx.manifest.spike_notes);
 
     el.querySelector("#ovGoVitalityBtn").addEventListener("click", () => nav.go("vitality"));
     el.querySelector("#ovGoDailyBtn").addEventListener("click", () => nav.openDay(to));

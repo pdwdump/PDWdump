@@ -1157,3 +1157,129 @@ a.emerg-item { text-decoration: none; }
   padding: 3px 7px;
   white-space: normal;
 }
+
+
+/* ---- Sticky table headers & horizontal scroll cues ---- */
+.table-wrap.sticky-head {
+  max-height: 70vh;
+  overflow: auto;
+  background:
+    linear-gradient(to right, var(--surface) 24%, rgba(17, 22, 31, 0)) 0 0 / 28px 100% local,
+    linear-gradient(to left, var(--surface) 24%, rgba(17, 22, 31, 0)) 100% 0 / 28px 100% local,
+    radial-gradient(farthest-side at 0 50%, rgba(0, 0, 0, 0.45), rgba(0, 0, 0, 0)) 0 0 / 12px 100% scroll,
+    radial-gradient(farthest-side at 100% 50%, rgba(0, 0, 0, 0.45), rgba(0, 0, 0, 0)) 100% 0 / 12px 100% scroll;
+  background-repeat: no-repeat;
+}
+.table-wrap.sticky-head thead th {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  background: var(--surface);
+  box-shadow: inset 0 -1px 0 var(--border-strong);
+}
+
+/* ---- Interactive filter chips & copy-link buttons ---- */
+.filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  color: #fcd34d;
+  font-family: var(--mono);
+  font-size: 11px;
+  cursor: pointer;
+}
+.filter-chip:hover { background: rgba(245, 158, 11, 0.24); }
+
+.copy-link-btn {
+  background: transparent;
+  border: 1px solid var(--border);
+  color: var(--muted);
+  border-radius: 6px;
+  padding: 2px 6px;
+  font-size: 11px;
+  font-family: var(--mono);
+  cursor: pointer;
+  line-height: 1.3;
+  transition: color 0.12s ease, border-color 0.12s ease, background 0.12s ease;
+}
+.copy-link-btn:hover { color: var(--cyan); border-color: var(--cyan); }
+.copy-link-btn.copied { color: var(--emerald); border-color: var(--emerald); background: rgba(52, 211, 153, 0.12); }
+
+/* ---- Omni-search palette ---- */
+#quickSearch { width: 235px; }
+#quickSearch:focus { width: 300px; }
+.quick-search-results { width: min(440px, 90vw); max-height: 460px; }
+.qs-group-lbl {
+  padding: 6px 12px 4px;
+  font-family: var(--mono);
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+  background: rgba(10, 13, 18, 0.55);
+  border-bottom: 1px solid var(--border);
+}
+.qs-item.active { background: rgba(34, 211, 238, 0.12); }
+.qs-kind {
+  display: inline-block;
+  font-family: var(--mono);
+  font-size: 9.5px;
+  text-transform: uppercase;
+  padding: 1px 5px;
+  border-radius: 4px;
+  margin-right: 4px;
+  border: 1px solid var(--border-strong);
+  color: var(--muted);
+}
+.qs-k-x { color: var(--cyan); border-color: rgba(34, 211, 238, 0.4); }
+.qs-k-topic { color: var(--amber); border-color: rgba(245, 158, 11, 0.4); }
+.qs-k-view { color: var(--violet); border-color: rgba(167, 139, 250, 0.4); }
+.qs-k-dom { color: var(--emerald); border-color: rgba(52, 211, 153, 0.4); }
+
+/* ---- Side-by-side Account Compare mode in Evidence Drawer ---- */
+.drawer.compare-mode { width: min(980px, 97vw); }
+.cmp-picker {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  position: relative;
+}
+.cmp-ac {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 12px;
+  width: min(340px, 85vw);
+  max-height: 240px;
+  overflow-y: auto;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.65);
+  z-index: 95;
+}
+.cmp-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+@media (max-width: 720px) { .cmp-grid { grid-template-columns: 1fr; } }
+.cmp-col {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+}
+.cmp-col-a { border-top: 2px solid var(--cyan); }
+.cmp-col-b { border-top: 2px solid var(--amber); }
+.cmp-stat-tbl td, .cmp-stat-tbl th { padding: 6px 8px; font-size: 12px; }

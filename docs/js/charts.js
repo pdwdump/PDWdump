@@ -142,13 +142,23 @@ export function linearRegression(values) {
   return { slope, intercept, line };
 }
 
-export function renderSpanDailyChart(canvasId, days, onSelectDay) {
+export function renderSpanDailyChart(canvasId, days, onSelectDay, spikeNotes = null) {
   const opts = baseOpts();
+  const noteMap = spikeNotes || {};
   opts.onClick = (_evt, elems) => {
     if (elems.length && onSelectDay) {
       const idx = elems[0].index;
       if (days[idx]) onSelectDay(days[idx].day);
     }
+  };
+  opts.onHover = (e, elems) => {
+    if (e?.native?.target) e.native.target.style.cursor = elems.length ? "pointer" : "default";
+  };
+  opts.plugins.tooltip.callbacks = {
+    afterTitle: (items) => {
+      const d = days[items[0]?.dataIndex]?.day;
+      return d && noteMap[d] ? `★ ${noteMap[d]}` : "";
+    },
   };
   opts.scales.y1 = {
     position: "right",
@@ -249,6 +259,86 @@ export function renderSpanDailyChart(canvasId, days, onSelectDay) {
       ],
     },
     options: opts,
+    plugins: Object.keys(noteMap).length
+      ? [
+          {
+            id: "spikeAnnotations",
+            afterDatasetsDraw(chart) {
+              const meta = chart.getDatasetMeta(0);
+              const { ctx: c, chartArea } = chart;
+              if (!meta?.data?.length || !chartArea) return;
+              c.save();
+              c.font = "600 9.5px 'IBM Plex Mono', monospace";
+              c.textAlign = "center";
+              const placed = [];
+              for (let i = 0; i < days.length; i++) {
+                const lbl = noteMap[days[i].day];
+                if (!lbl) continue;
+                const pt = meta.data[i];
+                if (!pt) continue;
+                const x = pt.x;
+                const w = c.measureText(lbl).width + 8;
+                if (placed.some((px) => Math.abs(px.x - x) < (px.w + w) / 2 + 4)) continue;
+                const topY = Math.max(chartArea.top + 14, pt.y - 12);
+                const clampedX = Math.max(chartArea.left + w / 2 + 2, Math.min(chartArea.right - w / 2 - 2, x));
+                c.strokeStyle = "rgba(245, 158, 11, 0.5)";
+                c.lineWidth = 1;
+                c.beginPath();
+                c.moveTo(x, pt.y);
+                c.lineTo(x, topY + 6);
+                c.stroke();
+                c.fillStyle = "rgba(17, 22, 31, 0.9)";
+                c.strokeStyle = "rgba(245, 158, 11, 0.55)";
+                c.fillRect(clampedX - w / 2, topY - 10, w, 15);
+                c.strokeRect(clampedX - w / 2, topY - 10, w, 15);
+                c.fillStyle = "#fcd34d";
+                c.fillText(lbl, clampedX, topY + 1);
+                placed.push({ x: clampedX, w });
+              }
+              c.restore();
+            },
+          },
+        ]
+      : [],
+  });
+}
+
+export function renderCompareCircadianChart(canvasId, nameA, hoursA, nameB, hoursB) {
+  const labels = Array.from({ length: 24 }, (_, i) => `${String(i).padStart(2, "0")}h`);
+  const norm = (arr) => {
+    const tot = (arr || []).reduce((s, v) => s + (v || 0), 0) || 1;
+    return Array.from({ length: 24 }, (_, i) => Number(((100 * (arr?.[i] || 0)) / tot).toFixed(2)));
+  };
+  const o = baseOpts();
+  o.scales.y.ticks.callback = (v) => `${v}%`;
+  return renderChart(canvasId, {
+    type: "line",
+    data: {
+      labels,
+      datasets: [
+        {
+          label: nameA,
+          data: norm(hoursA),
+          borderColor: "#22d3ee",
+          backgroundColor: "rgba(34, 211, 238, 0.16)",
+          fill: true,
+          tension: 0.28,
+          pointRadius: 2,
+          borderWidth: 2,
+        },
+        {
+          label: nameB,
+          data: norm(hoursB),
+          borderColor: "#f59e0b",
+          backgroundColor: "rgba(245, 158, 11, 0.14)",
+          fill: true,
+          tension: 0.28,
+          pointRadius: 2,
+          borderWidth: 2,
+        },
+      ],
+    },
+    options: o,
   });
 }
 

@@ -149,7 +149,7 @@ export function createBotsView(ctx, nav) {
       };
 
       if (state.mode === "bots") {
-        b.innerHTML = `<div class="table-wrap"><table class="data">
+        b.innerHTML = `<div class="table-wrap sticky-head"><table class="data">
           <thead><tr><th>User</th>${th("bot_score", "Bot Score")}<th>Status</th><th>Activity</th><th>24h Clock</th><th>Est. TZ</th>${th("clock_cons", "Clock Consist.")}${th("burst", "Bursty")}${th("posts", "Posts")}${th("comments", "Cmts")}${th("dup_pct", "Rep %")}<th>Mechanical Signature</th></tr></thead>
           <tbody id="botTbody"></tbody>
         </table></div><div id="botSentinel" class="scroll-sentinel">Loading more…</div>`;
@@ -184,7 +184,7 @@ export function createBotsView(ctx, nav) {
             <b>Batch posts</b>: different links submitted &lt;15s after the previous one; &lt;1s is faster than a person can submit.
             This list also includes the ~3% most consistent clocks (≥65%) for inspection: a consistent clock alone is often just a disciplined human, so look for several signals together (the Bot column only counts strong combinations).
           </div>
-          <div class="table-wrap"><table class="data">
+          <div class="table-wrap sticky-head"><table class="data">
           <thead><tr><th>User</th>${th("clock_rank", "Rank")}<th>Status</th><th>24h Clock</th>${th("clock_cons", "Clock Consist.")}${th("sched_match", "Schedule Match")}${th("burst", "Bursty")}${th("batch_posts", "Batch <15s")}${th("batch_1s", "<1s")}${th("posts", "Posts")}${th("comments", "Cmts")}${th("bot_score", "Bot")}<th>Signature</th></tr></thead>
           <tbody id="botTbody"></tbody>
         </table></div><div id="botSentinel" class="scroll-sentinel">Loading more…</div>`;
@@ -211,7 +211,7 @@ export function createBotsView(ctx, nav) {
           </tr>`,
         });
       } else if (state.mode === "repeaters") {
-        b.innerHTML = `<div class="table-wrap"><table class="data">
+        b.innerHTML = `<div class="table-wrap sticky-head"><table class="data">
           <thead><tr><th>User</th>${th("dup_pct", "Dup %")}<th>Status</th>${th("comments", "Cmts")}${th("cmts_per_day", "Cmts/Day")}${th("rem_rate", "Rem %")}<th>Activity</th><th>24h Clock</th><th>Est. TZ</th><th>Go-to copy-paste</th></tr></thead>
           <tbody id="botTbody"></tbody>
         </table></div><div id="botSentinel" class="scroll-sentinel">Loading more…</div>`;
@@ -243,7 +243,7 @@ export function createBotsView(ctx, nav) {
           <div style="background:var(--surface-2);border:1px solid var(--border);border-radius:8px;padding:9px 12px;margin-bottom:10px;font-size:12px;line-height:1.5;color:var(--ink-soft)">
             <b style="color:var(--ink)">What is /new sniping?</b> Accounts that repeatedly comment within <b>60 seconds</b> of a post going live, measured from exact post and comment timestamps. It suggests camping <code>/new</code> or a polling script; early comments do collect more upvotes (see Threads &amp; Scores → Early-Comment Advantage).
           </div>
-          <div class="table-wrap"><table class="data">
+          <div class="table-wrap sticky-head"><table class="data">
           <thead><tr><th>User</th>${th("fast_cmts", "Sub-60s")}${th("fast_rate", "Sub-60s %")}${th("avg_cmt_score", "Avg Score")}${th("comments", "Total Cmts")}<th>Activity</th><th>24h Clock</th><th>Est. TZ</th></tr></thead>
           <tbody id="botTbody"></tbody>
         </table></div><div id="botSentinel" class="scroll-sentinel">Loading more…</div>`;
@@ -265,7 +265,7 @@ export function createBotsView(ctx, nav) {
           </tr>`,
         });
       } else {
-        b.innerHTML = `<div class="table-wrap"><table class="data">
+        b.innerHTML = `<div class="table-wrap sticky-head"><table class="data">
           <thead><tr><th>User</th>${th("shill_score", "Shill Score")}<th>Status</th><th>${state.mode === "topics" ? "Topic" : "Primary Target"}</th><th>Activity</th><th>24h Clock</th><th>Est. TZ</th>${th("posts", "Posts")}${th("comments", "Cmts")}${th("stickies", "Stickies")}<th>Evidence</th></tr></thead>
           <tbody id="botTbody"></tbody>
         </table></div><div id="botSentinel" class="scroll-sentinel">Loading more…</div>`;

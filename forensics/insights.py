@@ -149,6 +149,86 @@ class InsightBuilder:
             "labeled_since_watch": {"posts_300": len(recent), "labeled": lab, "pct": _pct(lab, len(recent))},
         }
 
+    def _build_watch_stats(self) -> dict[str, Any] | None:
+        """Exact sticky dwell-time, rotation hours, and quick-unpins from 5-min source='watch' snapshots."""
+        try:
+            rows = self.conn.execute(
+                """SELECT post_id, observed_ms, score, COALESCE(is_stickied, 0)
+                   FROM post_snapshots
+                   WHERE source = 'watch'
+                   ORDER BY post_id, observed_ms"""
+            ).fetchall()
+        except Exception:
+            return None
+        if not rows:
+            return None
+
+        # Group contiguous sticky runs per post
+        dwell_mins: list[float] = []
+        rot_hours = [0] * 24
+        quick_unpins: list[dict[str, Any]] = []
+        seen_posts: set[int] = set()
+        max_watch_ms = max(r[1] for r in rows)
+
+        cur_pid = None
+        first_st = None
+        last_st = None
+        unpinned_after = False
+
+        def flush_w(pid, f_ms, l_ms, unp):
+            if pid is None or f_ms is None:
+                return
+            seen_posts.add(pid)
+            rot_hours[int((f_ms // HOUR_MS) % 24)] += 1
+            # Only measure completed dwell (either observed unpinned or >20m before end of watch window)
+            if unp or (max_watch_ms - l_ms) > 20 * 60_000:
+                dur = max(5.0, (l_ms - f_ms) / 60_000.0 + 5.0)
+                dwell_mins.append(dur)
+                if dur <= 35.0:
+                    p = self.posts.get(pid)
+                    if p:
+                        row = self._post_mini(p)
+                        row["dwell_min"] = round(dur, 1)
+                        row["first_watch_ms"] = f_ms
+                        quick_unpins.append(row)
+
+        for pid, obs, _sc, is_st in rows:
+            if pid != cur_pid:
+                flush_w(cur_pid, first_st, last_st, unpinned_after)
+                cur_pid = pid
+                first_st = None
+                last_st = None
+                unpinned_after = False
+            if is_st:
+                if first_st is None:
+                    first_st = obs
+                last_st = obs
+                unpinned_after = False
+            elif first_st is not None:
+                unpinned_after = True
+        flush_w(cur_pid, first_st, last_st, unpinned_after)
+
+        bins = [
+            ("≤30m", 0, 35),
+            ("30m–2h", 35, 120),
+            ("2–6h", 120, 360),
+            ("6–12h", 360, 720),
+            ("12–24h", 720, 1440),
+            ("24h+", 1440, 10**9),
+        ]
+        hist = [{"label": lbl, "n": sum(1 for d in dwell_mins if lo <= d < hi)} for lbl, lo, hi in bins]
+        quick_unpins.sort(key=lambda r: (r["dwell_min"], -r["peak_score"]))
+        return {
+            "posts_watched": len(seen_posts),
+            "completed_runs": len(dwell_mins),
+            "median_dwell_min": round(_med(dwell_mins), 1) if dwell_mins else None,
+            "p25_dwell_min": round(_q(dwell_mins, 0.25), 1) if dwell_mins else None,
+            "p75_dwell_min": round(_q(dwell_mins, 0.75), 1) if dwell_mins else None,
+            "dwell_hist": hist,
+            "rotation_hours_utc": rot_hours,
+            "quick_unpins": quick_unpins[:30],
+        }
+
     def _post_mini(self, p: dict) -> dict:
         return {
             "id": p["id"],
@@ -479,6 +559,7 @@ class InsightBuilder:
             "site_sticky_rate": site_sticky_rate,
             "weekly_hhi": weekly_hhi,
             "concentration": concentration,
+            "watch_stats": self._build_watch_stats(),
         }
 
     # ------------------------------------------------------------------
@@ -511,6 +592,27 @@ class InsightBuilder:
         # campaign hashes
         self.h_first: dict[int, str] = {}
         self.h_multi: dict[int, set[str]] = {}
+        # ban-trigger accumulators (48h before confirmed banned user's last activity)
+        banned_last_ms: dict[str, int] = {}
+        heavy_regulars: set[str] = set()
+        for a, prof in self.an.author_profiles.items():
+            if prof.get("end_state") == "banned":
+                lms = self.cdata.get("a_last_ms", {}).get(a, 0)
+                if lms:
+                    banned_last_ms[a] = lms
+            if (prof.get("comments", 0) or 0) > 1500:
+                heavy_regulars.add(a)
+        self.ban_thread_users: dict[int, set[str]] = defaultdict(set)
+        self.preban_words: Counter[str] = Counter()
+        self.base_words: Counter[str] = Counter()
+        self.preban_docs = 0
+        self.base_docs = 0
+        # thread-swarming accumulators (co-arrivals within 3 minutes across distinct threads)
+        self.swarm_pair_threads: Counter[tuple[str, str]] = Counter()
+        self.swarm_pair_gaps: dict[tuple[str, str], list[int]] = defaultdict(list)
+        self.swarm_user_threads: Counter[str] = Counter()
+        self._total_threads_scanned = 0
+        row_counter = 0
 
         cur_pid = None
         cur_rows: list[tuple] = []
@@ -577,6 +679,33 @@ class InsightBuilder:
                     if removed:
                         self.top_grp_rem[g] += 1
 
+            # Coordinated thread swarming: pairs arriving within 3 minutes in the same thread
+            # Uses each non-mod, non-heavy-regular user's earliest comment in this thread
+            self._total_threads_scanned += 1
+            first_seen: dict[str, int] = {}
+            for _cid, _, author, _sc, cms, _par, _src, _txt in rows:
+                if author == "[unknown]" or author in self.mods or author in heavy_regulars:
+                    continue
+                if author not in first_seen:
+                    first_seen[author] = cms
+            if 2 <= len(first_seen) <= 120:
+                arr = sorted((t, u) for u, t in first_seen.items())
+                for _t, u in arr:
+                    self.swarm_user_threads[u] += 1
+                n_arr = len(arr)
+                for i in range(n_arr):
+                    t_i, u_i = arr[i]
+                    for j in range(i + 1, n_arr):
+                        dt = arr[j][0] - t_i
+                        if dt > 300_000:
+                            break
+                        u_j = arr[j][1]
+                        pair = (u_i, u_j) if u_i < u_j else (u_j, u_i)
+                        self.swarm_pair_threads[pair] += 1
+                        gl = self.swarm_pair_gaps[pair]
+                        if len(gl) < 25:
+                            gl.append(dt // 1000)
+
         q = """SELECT id, post_id, author, score, created_ms, comment_parent_id, removal_source, raw_content
                FROM comments WHERE created_ms IS NOT NULL AND created_ms > 0
                ORDER BY post_id, created_ms"""
@@ -625,6 +754,22 @@ class InsightBuilder:
                             self.h_multi[h] = {fa, author}
                         else:
                             s.add(author)
+
+            # Ban-trigger threads & pre-ban 48h surviving vocabulary vs 1-in-20 site baseline
+            row_counter += 1
+            blms = banned_last_ms.get(author)
+            if blms and (blms - 48 * HOUR_MS) <= cms <= blms:
+                self.ban_thread_users[pid].add(author)
+                if txt and src not in REMOVED_SOURCES:
+                    self.preban_docs += 1
+                    for w in set(_TOKEN_RE.findall(_URL_RE.sub(" ", txt.lower()))):
+                        if w not in STOPWORDS:
+                            self.preban_words[w] += 1
+            elif txt and src not in REMOVED_SOURCES and (row_counter % 20 == 0):
+                self.base_docs += 1
+                for w in set(_TOKEN_RE.findall(_URL_RE.sub(" ", txt.lower()))):
+                    if w not in STOPWORDS:
+                        self.base_words[w] += 1
         flush(cur_pid, cur_rows)
         self.h_first.clear()
 
@@ -668,6 +813,63 @@ class InsightBuilder:
             if self.rank_scores[b]
         ]
         total_c = sum(self.depth_hist.values())
+
+        # Ratioed / flame-war posts (high comments-to-score ratio) + Flair breakdown (zero extra DB scan)
+        controv_posts: list[dict[str, Any]] = []
+        by_type_ratio: dict[str, list[int]] = defaultdict(lambda: [0, 0, 0])  # [cmts, score, posts]
+        flair_agg: dict[str, list] = defaultdict(lambda: [0, 0, 0, [], 0, 0])  # [n, st, rem, scores, cmts, score_sum]
+        for p in self.posts.values():
+            psc = max(1, p.get("peak_score") or 0)
+            pcm = max(0, p.get("peak_comments") or 0)
+            grp = "sticky" if p["is_stickied"] else classify_media_bucket(p["domain"], p["link"])
+            bt = by_type_ratio[grp]
+            bt[0] += pcm
+            bt[1] += psc
+            bt[2] += 1
+            if pcm >= 25:
+                ratio = round(pcm / psc, 2)
+                if ratio >= 0.8:
+                    row = self._post_mini(p)
+                    row["ratio"] = ratio
+                    controv_posts.append(row)
+            fl = (p.get("flair") or "").strip()
+            if fl:
+                fa = flair_agg[fl]
+                fa[0] += 1
+                if p["is_stickied"]:
+                    fa[1] += 1
+                if p["is_removed"]:
+                    fa[2] += 1
+                fa[3].append(p["peak_score"] or 0)
+                fa[4] += pcm
+                fa[5] += psc
+        controv_posts.sort(key=lambda r: (r["ratio"], r["peak_comments"]), reverse=True)
+        by_type_out = [
+            {
+                "group": g,
+                "posts": v[2],
+                "comments": v[0],
+                "score": v[1],
+                "cmts_per_100pts": round(100.0 * v[0] / max(1, v[1]), 1),
+            }
+            for g, v in sorted(by_type_ratio.items(), key=lambda kv: -kv[1][0] / max(1, kv[1][1]))
+            if v[2] >= 25
+        ]
+        flairs = [
+            {
+                "flair": fl,
+                "posts": v[0],
+                "stickies": v[1],
+                "sticky_pct": _pct(v[1], v[0]),
+                "removed_pct": _pct(v[2], v[0]),
+                "med_score": _med(v[3]),
+                "cmts_per_100pts": round(100.0 * v[4] / max(1, v[5]), 1),
+            }
+            for fl, v in flair_agg.items()
+            if v[0] >= 25
+        ]
+        flairs.sort(key=lambda r: -r["posts"])
+
         return {
             "ages": CURVE_AGES,
             "score_curves": score_curves,
@@ -679,6 +881,11 @@ class InsightBuilder:
             "depth": [{"d": d, "n": self.depth_hist[d], "pct": _pct(self.depth_hist[d], total_c)} for d in sorted(self.depth_hist)],
             "toplevel_reply_rate": _pct(self.toplevel_replied, self.toplevel_total),
             "reply_share": _pct(self.replies_total, self.replies_total + self.toplevel_total),
+            "controversy": {
+                "posts": controv_posts[:120],
+                "by_type": by_type_out,
+            },
+            "flairs": flairs[:60],
         }
 
     # ------------------------------------------------------------------
@@ -741,6 +948,7 @@ class InsightBuilder:
                     "total_cmts": self.a_cmts[a],
                     "end_state": prof.get("end_state", "active"),
                     "gone_days": prof.get("gone_days", 0),
+                    "gone_hours": prof.get("gone_hours", prof.get("gone_days", 0) * 24),
                     "lifespan_d": round((self.a_last_ms.get(a, 0) - self.a_first_ms.get(a, 0)) / DAY_MS, 1),
                 }
             )
@@ -756,6 +964,39 @@ class InsightBuilder:
             row["removed_pct"] = _pct(n, max(1, p["peak_comments"]))
             threads.append(row)
 
+        # Ban-trigger threads & pre-ban 48h keyword lift
+        ban_threads = []
+        for pid, uset in sorted(self.ban_thread_users.items(), key=lambda kv: -len(kv[1])):
+            if len(uset) < 3:
+                break
+            p = self.posts.get(pid)
+            if not p:
+                continue
+            row = self._post_mini(p)
+            row["banned_users"] = len(uset)
+            row["sample_users"] = sorted(uset)[:6]
+            ban_threads.append(row)
+            if len(ban_threads) >= 50:
+                break
+
+        ban_keywords = []
+        if self.preban_docs >= 50 and self.base_docs >= 500:
+            for w, cnt in self.preban_words.items():
+                if cnt < 18:
+                    continue
+                p_rate = cnt / self.preban_docs
+                b_cnt = self.base_words.get(w, 0)
+                b_rate = (b_cnt + 1) / self.base_docs
+                lift = p_rate / b_rate
+                if lift >= 1.8:
+                    ban_keywords.append({
+                        "word": w,
+                        "preban_hits": cnt,
+                        "lift": round(lift, 2),
+                        "preban_pct": round(100 * p_rate, 2),
+                    })
+            ban_keywords.sort(key=lambda r: (-r["lift"], -r["preban_hits"]))
+
         tot = {k: sum(w[k] for w in weekly) for k in ("comments", "filter", "mod", "nuke", "deleted")}
         return {
             "totals": tot,
@@ -764,6 +1005,11 @@ class InsightBuilder:
             "per_target": per_target[:250],
             "nuke_events": nukes[:400],
             "removed_threads": threads,
+            "ban_triggers": {
+                "threads": ban_threads,
+                "keywords": ban_keywords[:35],
+                "preban_docs": self.preban_docs,
+            },
             "removal_by_age": None,  # filled from ops in build.py
         }
 
@@ -1120,6 +1366,84 @@ class InsightBuilder:
         for i, ch in enumerate(chains):
             for x in ch["accounts"]:
                 self.chain_of.setdefault(x["author"], i)
+        # Coordinated thread swarms (pairs arriving within 5 min across >= 5 threads with strong lift)
+        n_thr = max(1, self._total_threads_scanned)
+        swarms = []
+        for (u1, u2), co in self.swarm_pair_threads.items():
+            if co < 5:
+                continue
+            t1 = self.swarm_user_threads.get(u1, 1)
+            t2 = self.swarm_user_threads.get(u2, 1)
+            exp = (t1 * t2) / n_thr
+            lift = co / max(0.05, exp)
+            if lift < 4.0:
+                continue
+            gaps = self.swarm_pair_gaps.get((u1, u2), [])
+            swarms.append({
+                "u1": u1,
+                "tier1": self.tier.get(u1, "regular"),
+                "u2": u2,
+                "tier2": self.tier.get(u2, "regular"),
+                "co_threads": co,
+                "u1_threads": t1,
+                "u2_threads": t2,
+                "med_gap_s": int(_med(gaps)) if gaps else 0,
+                "lift": round(lift, 1),
+            })
+        swarms.sort(key=lambda r: (-r["co_threads"], -r["lift"]))
+
+        # Rapid multi-account link cascades (same exact URL / X status pushed by >= 3 accounts within 20 min)
+        by_story: dict[str, list[dict]] = defaultdict(list)
+        for p in self.posts.values():
+            if p["author"] in self.mods or p["author"] == "[unknown]":
+                continue
+            sk = norm_link(p.get("link"))
+            if sk:
+                by_story[sk].append(p)
+        cascades = []
+        for sk, plist in by_story.items():
+            if len(plist) < 3:
+                continue
+            plist.sort(key=lambda p: p["created_ms"])
+            # Sliding 20-min window for max distinct authors
+            best_win: list[dict] = []
+            for i in range(len(plist)):
+                seen_a = {plist[i]["author"]}
+                win = [plist[i]]
+                t0 = plist[i]["created_ms"]
+                for j in range(i + 1, len(plist)):
+                    if plist[j]["created_ms"] - t0 > 20 * 60_000:
+                        break
+                    if plist[j]["author"] not in seen_a:
+                        seen_a.add(plist[j]["author"])
+                        win.append(plist[j])
+                if len(win) > len(best_win):
+                    best_win = win
+            if len(best_win) >= 3:
+                span_s = max(1, int((best_win[-1]["created_ms"] - best_win[0]["created_ms"]) / 1000))
+                p0 = best_win[0]
+                cascades.append({
+                    "story_key": sk,
+                    "day": p0["day"],
+                    "month": p0["month"],
+                    "title": _trunc(p0["title"], 120),
+                    "x_handle": p0.get("x_handle") or "",
+                    "domain": p0.get("domain") or "",
+                    "accounts": len(best_win),
+                    "span_s": span_s,
+                    "stickied": any(p["is_stickied"] for p in best_win),
+                    "posts": [
+                        {
+                            "id": p["id"], "uuid": p["uuid"], "month": p["month"],
+                            "author": p["author"], "tier": self.tier.get(p["author"], "regular"),
+                            "dt_s": int((p["created_ms"] - p0["created_ms"]) / 1000),
+                            "score": p["peak_score"], "sticky": bool(p["is_stickied"]),
+                        }
+                        for p in best_win[:8]
+                    ],
+                })
+        cascades.sort(key=lambda r: (-r["accounts"], r["span_s"]))
+
         return {
             "campaigns": campaigns[:150],
             "summary": {
@@ -1130,10 +1454,14 @@ class InsightBuilder:
                 "chains": len(chains),
                 "chain_accounts": sum(c["length"] for c in chains),
                 "candidates": len(cands),
+                "swarms": len(swarms),
+                "cascades": len(cascades),
             },
             "chains": chains[:200],
             "name_stats": name_stats,
             "generated_accounts": gen_rows,
+            "swarms": swarms[:80],
+            "cascades": cascades[:80],
         }
 
     # ------------------------------------------------------------------

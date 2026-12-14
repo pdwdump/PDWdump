@@ -64,7 +64,7 @@ export function mountSortableTable(target, { cols, rows, sortKey, sortDir = -1, 
         })
       : rows;
     target.innerHTML = `<div class="mono muted tbl-status" style="font-size:11.5px;margin-bottom:6px"></div>
-      <div class="table-wrap"><table class="data"><thead><tr>${cols
+      <div class="table-wrap sticky-head"><table class="data"><thead><tr>${cols
         .map((c) => {
           const sortable = c.sort !== false;
           const act = st.key === c.key;
@@ -108,6 +108,10 @@ export function subtabbed(tabs, initial) {
       if (s.container && s.render) s.render(s.container);
     },
   };
+}
+
+export function copyLinkBtn(hash, title = "Copy shareable link") {
+  return `<button type="button" class="copy-link-btn" data-copy-hash="${esc(hash)}" title="${esc(title)}" aria-label="${esc(title)}">🔗</button>`;
 }
 
 export { esc, fmtInt };

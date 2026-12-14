@@ -148,7 +148,7 @@ export function createAuthorsView(ctx, nav) {
       <div class="muted" style="font-size:12px;margin-bottom:10px">
         Authoritative 24-moderator roster (click any column header to sort). Click any moderator to inspect their full activity log and top comments.
       </div>
-      <div class="table-wrap"><table class="data">
+      <div class="table-wrap sticky-head"><table class="data">
         <thead>
           <tr>
             <th class="sortable" data-msort="author">Moderator${arrow("author")}</th>
@@ -286,7 +286,7 @@ export function createAuthorsView(ctx, nav) {
 
       wrap.innerHTML = `
         <div id="authorStatusLine" class="mono muted" style="font-size:11.5px;margin-bottom:8px"></div>
-        <div class="table-wrap"><table class="data">${standardThead()}<tbody id="authorTbody"></tbody></table></div>
+        <div class="table-wrap sticky-head"><table class="data">${standardThead()}<tbody id="authorTbody"></tbody></table></div>
         <div id="authorSentinel" class="scroll-sentinel">Loading more users…</div>
       `;
 

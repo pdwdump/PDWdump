@@ -6,6 +6,7 @@ import { bindSeg, callout, fmtHours, header, kpi, mountSortableTable, segBar, su
 
 const TABS = [
   { key: "value", label: "Value of a Sticky" },
+  { key: "watch", label: "5-Min Front-Page Watch" },
   { key: "races", label: "Repost Races" },
   { key: "ledger", label: "Modpet Ledger" },
   { key: "concentration", label: "Concentration" },
@@ -40,9 +41,73 @@ export function createStickyView(ctx, nav) {
     });
     const body = el.querySelector("#stBody");
     if (tab === "value") renderValue(body, D);
+    else if (tab === "watch") renderWatch(body, D);
     else if (tab === "races") renderRaces(body, D);
     else if (tab === "ledger") renderLedger(body, D);
     else renderConcentration(body, D);
+  }
+
+  function renderWatch(body, D) {
+    const ws = D.watch_stats;
+    if (!ws || !ws.posts_watched) {
+      body.innerHTML = callout("No 5-minute front-page watch snapshots recorded yet.", true);
+      return;
+    }
+    const qUnpins = ws.quick_unpins || [];
+    body.innerHTML = `
+      ${callout(
+        `Since <b>${esc(D.timing?.watch_since || "recently")}</b>, the front page is polled every 5 minutes (<code>source='watch'</code>). Unlike hourly snapshots, this captures exact <b>sticky dwell time</b>, which hours of the day mods actively pin new posts, and <b>quick-unpins</b> pulled within ~35 minutes.`
+      )}
+      <div class="grid-4" style="margin-bottom:12px">
+        ${kpi("Stickies Watched", fmtInt(ws.posts_watched), `${fmtInt(ws.completed_runs)} completed runs`, "var(--amber)")}
+        ${kpi("Median Dwell Time", ws.median_dwell_min != null ? fmtHours(ws.median_dwell_min / 60) : "—", `IQR ${ws.p25_dwell_min != null ? fmtHours(ws.p25_dwell_min / 60) : "—"} → ${ws.p75_dwell_min != null ? fmtHours(ws.p75_dwell_min / 60) : "—"}`)}
+        ${kpi("Quick-Unpins (≤35m)", fmtInt(qUnpins.length), "pulled shortly after pinning", "var(--rose)")}
+        ${kpi("Watch Start", esc(D.timing?.watch_since || "—"), "±5 min timing precision")}
+      </div>
+      <div class="grid-2" style="margin-bottom:14px">
+        <div>
+          <div class="kpi-label" style="margin-bottom:6px">Sticky dwell-time distribution (completed runs)</div>
+          <div class="chart-box-sm"><canvas id="stWatchDwellChart"></canvas></div>
+        </div>
+        <div>
+          <div class="kpi-label" style="margin-bottom:6px">When new stickies appear (by UTC hour)</div>
+          <div class="chart-box-sm"><canvas id="stWatchRotChart"></canvas></div>
+        </div>
+      </div>
+      <div class="kpi-label" style="margin-bottom:6px">Quick-unpins (stickied ≤ 35 minutes)</div>
+      <div id="stQuickUnpinTbl"></div>
+    `;
+    const o1 = chartOpts();
+    o1.plugins.legend.display = false;
+    renderChart("stWatchDwellChart", {
+      type: "bar",
+      data: { labels: (ws.dwell_hist || []).map((b) => b.label), datasets: [{ label: "Stickies", data: (ws.dwell_hist || []).map((b) => b.n), backgroundColor: "rgba(245,158,11,.72)" }] },
+      options: o1,
+    });
+    const o2 = chartOpts();
+    o2.plugins.legend.display = false;
+    renderChart("stWatchRotChart", {
+      type: "bar",
+      data: {
+        labels: Array.from({ length: 24 }, (_, i) => `${String(i).padStart(2, "0")}h`),
+        datasets: [{ label: "New stickies pinned", data: ws.rotation_hours_utc || [], backgroundColor: "rgba(34,211,238,.65)" }],
+      },
+      options: o2,
+    });
+    mountSortableTable(body.querySelector("#stQuickUnpinTbl"), {
+      rows: qUnpins,
+      sortKey: "dwell_min",
+      sortDir: 1,
+      cols: [
+        { key: "day", label: "Day", render: (p) => `<span class="mono muted">${p.day}</span>` },
+        { key: "title", label: "Post", render: postCell },
+        { key: "author", label: "Author", render: (p) => authorHtml(p.author, p.tier) },
+        { key: "dwell_min", label: "Dwell", num: true, render: (p) => `<b style="color:var(--rose)">${p.dwell_min}m</b>` },
+        { key: "peak_score", label: "Score", num: true, render: (p) => fmtInt(p.peak_score) },
+        { key: "peak_comments", label: "Cmts", num: true, render: (p) => fmtInt(p.peak_comments) },
+      ],
+      empty: "No quick-unpins observed yet.",
+    });
   }
 
   function renderValue(body, D) {

@@ -465,6 +465,7 @@ export function createNarrativesView(ctx, nav) {
                 <th class="term-col">Term / Phrase</th>
                 <th style="text-align:right;padding-right:8px">Total</th>
                 <th style="text-align:right;padding-right:8px" title="${esc(winLbl)} vs the 8 weeks before">Surge</th>
+                <th style="text-align:right;padding-right:8px" title="Comments per 100 post points on matching posts (higher = more debate / flame-war)">Cmts/100pt</th>
                 ${nar.week_starts
                   .map((d, i) => (ctx.weekInSpan(d) ? `<th title="${nar.weeks[i]} (${d})">${i % 2 === 0 ? d.slice(5) : ""}</th>` : ""))
                   .join("")}
@@ -487,6 +488,7 @@ export function createNarrativesView(ctx, nav) {
                     <td class="term-name">${esc(t.term)}</td>
                     <td class="num muted" style="padding-right:8px">${fmtInt(t.total)}</td>
                     <td class="num" style="padding-right:8px">${surgeHtml(surge.get(t.term))}</td>
+                    <td class="num" style="padding-right:8px">${t.cmts_per_100pts != null ? (t.cmts_per_100pts >= 22 ? `<span style="color:var(--rose)">${t.cmts_per_100pts}</span>` : `<span class="muted">${t.cmts_per_100pts}</span>`) : '<span class="muted">—</span>'}</td>
                     ${activeIndices
                       .map((i) => {
                         const r = rateVals[i];

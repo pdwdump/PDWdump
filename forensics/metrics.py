@@ -187,14 +187,20 @@ GENERIC_TOPIC_NAMES = {t[0] for t in GENERIC_TERMS} | {"Kek / Based", "Winning /
 _EXACT_WORD_TO_TERMS: dict[str, list[str]] = defaultdict(list)
 _CASE_WORD_TO_TERMS: dict[str, list[str]] = defaultdict(list)
 _STEM_TERMS: list[tuple[str, str]] = []
+_STEM_BY_P2: dict[str, list[tuple[str, str]]] = defaultdict(list)
 _PHRASE_TERMS: list[tuple[str, str]] = []
+_PHRASE_TO_TERMS: dict[str, list[str]] = defaultdict(list)
+_PHRASE_RE: re.Pattern | None = None
 
 
 def register_narrative_terms(terms: list[tuple[str, str, tuple[str, ...], tuple[str, ...], tuple[str, ...]]]) -> None:
+    global _PHRASE_RE
     _EXACT_WORD_TO_TERMS.clear()
     _CASE_WORD_TO_TERMS.clear()
     _STEM_TERMS.clear()
+    _STEM_BY_P2.clear()
     _PHRASE_TERMS.clear()
+    _PHRASE_TO_TERMS.clear()
     for tname, _, exacts, stems, phrases in terms:
         for w in exacts:
             parts = w.translate(_NON_ALNUM_TRANS).split()
@@ -211,8 +217,24 @@ def register_narrative_terms(terms: list[tuple[str, str, tuple[str, ...], tuple[
                 _EXACT_WORD_TO_TERMS[w].append(tname)
         for st in stems:
             _STEM_TERMS.append((st, tname))
+            _STEM_BY_P2[st[:2]].append((st, tname))
         for ph in phrases:
-            _PHRASE_TERMS.append((" ".join(ph.translate(_NON_ALNUM_TRANS).split()).lower(), tname))
+            clean_ph = " ".join(ph.translate(_NON_ALNUM_TRANS).split()).lower()
+            if clean_ph:
+                _PHRASE_TERMS.append((clean_ph, tname))
+    for ph, tname in _PHRASE_TERMS:
+        if tname not in _PHRASE_TO_TERMS[ph]:
+            _PHRASE_TO_TERMS[ph].append(tname)
+    # Propagate sub-phrases so a single longest-first regex matches identically to scanning every phrase
+    all_phs = sorted(_PHRASE_TO_TERMS.keys(), key=len, reverse=True)
+    for i, big in enumerate(all_phs):
+        padded_big = " " + big + " "
+        for small in all_phs[i + 1 :]:
+            if (" " + small + " ") in padded_big:
+                for tn in _PHRASE_TO_TERMS[small]:
+                    if tn not in _PHRASE_TO_TERMS[big]:
+                        _PHRASE_TO_TERMS[big].append(tn)
+    _PHRASE_RE = re.compile(r"(?<= )(?:" + "|".join(re.escape(p) for p in all_phs) + r")(?= )") if all_phs else None
 
 
 register_narrative_terms(NARRATIVE_TERMS + GENERIC_TERMS)
@@ -287,13 +309,15 @@ def _scan_narrative_text(
         if matched:
             hits.update(matched)
         if len(tok) >= 5:
-            for st, tname in _STEM_TERMS:
-                if tok.startswith(st):
-                    hits.add(tname)
-    padded = " " + " ".join(clean.split()) + " "
-    for ph, tname in _PHRASE_TERMS:
-        if (" " + ph + " ") in padded:
-            hits.add(tname)
+            cand = _STEM_BY_P2.get(tok[:2])
+            if cand:
+                for st, tname in cand:
+                    if tok.startswith(st):
+                        hits.add(tname)
+    if _PHRASE_RE is not None:
+        padded = " " + " ".join(clean.split()) + " "
+        for ph in _PHRASE_RE.findall(padded):
+            hits.update(_PHRASE_TO_TERMS[ph])
     for tname in hits:
         term_weekly[tname][wk] += 1
         term_daily[tname][day] += 1
@@ -341,14 +365,27 @@ def author_bucket_id(author: str) -> str:
     return f"{h & 0x1FF:03x}"  # '000'..'1ff': 512 buckets so one drawer lookup fetches ~1/512 of the data
 
 
+_DAY_CACHE: dict[int, str] = {}
+_WEEK_CACHE: dict[int, str] = {}
+
+
 def _day_str(ms: int) -> str:
-    return datetime.fromtimestamp(ms / 1000, tz=timezone.utc).strftime("%Y-%m-%d")
+    k = ms // 86_400_000
+    s = _DAY_CACHE.get(k)
+    if s is None:
+        s = datetime.fromtimestamp(k * 86400, tz=timezone.utc).strftime("%Y-%m-%d")
+        _DAY_CACHE[k] = s
+    return s
 
 
 def _week_str(ms: int) -> str:
-    dt = datetime.fromtimestamp(ms / 1000, tz=timezone.utc)
-    iso_y, iso_w, _ = dt.isocalendar()
-    return f"{iso_y}-W{iso_w:02d}"
+    k = ms // 86_400_000
+    s = _WEEK_CACHE.get(k)
+    if s is None:
+        iso_y, iso_w, _ = datetime.fromtimestamp(k * 86400, tz=timezone.utc).isocalendar()
+        s = f"{iso_y}-W{iso_w:02d}"
+        _WEEK_CACHE[k] = s
+    return s
 
 
 def _utc_hour(ms: int) -> int:
@@ -633,6 +670,17 @@ class ForensicAnalyzer:
         a_mod_first_cmts: Counter[str] = Counter()
         a_first_day: dict[str, str] = {}
         a_last_day: dict[str, str] = {}
+        a_last_ms: dict[str, int] = {}
+        a_ts: dict[str, list[int]] = defaultdict(list)
+        a_zero_cmts: Counter[str] = Counter()
+        a_edited: Counter[str] = Counter()
+        edit_totals = [0, 0, 0, 0]  # [edited, edited_rem, unedited, unedited_rem]
+        cmt_reply_cnt: Counter[int] = Counter()
+        low_score_cmts: dict[int, tuple] = {}  # cid -> (score, cms, pid, author, text) for score <= 1 surviving cmts
+        term_post_cmts: Counter[str] = Counter()
+        term_post_score: Counter[str] = Counter()
+        term_post_cnt: Counter[str] = Counter()
+        dataset_end_ms = 0
 
         # Per-month top 80 most upvoted comments (merged into ~600 date-filterable global top comments)
         month_top_cmts: dict[str, list[tuple]] = defaultdict(list)
@@ -717,19 +765,30 @@ class ForensicAnalyzer:
                 post_authors_set.add(a)
             d = p["day"]
             wk = p["week"]
-            a_hours[a][_utc_hour(p["created_ms"])] += 1
+            pms = p["created_ms"]
+            if pms > dataset_end_ms:
+                dataset_end_ms = pms
+            a_hours[a][_utc_hour(pms)] += 1
             a_days[a].add(d)
             a_weeks[a][wk] += 1
+            a_ts[a].append(pms)
             if a not in a_first_day or d < a_first_day[a]:
                 a_first_day[a] = d
             if a not in a_last_day or d > a_last_day[a]:
                 a_last_day[a] = d
+            if a not in a_last_ms or pms > a_last_ms[a]:
+                a_last_ms[a] = pms
             # Scan post title for narrative terms
             title = p["title"]
             if title:
                 week_text_items[wk] += 1
                 day_text_items[d] += 1
+                psc = max(1, p.get("peak_score") or 0)
+                pcm = max(0, p.get("peak_comments") or 0)
                 for tn in _scan_narrative_text(title, wk, d, term_weekly, term_daily, a, term_authors, None):
+                    term_post_score[tn] += psc
+                    term_post_cmts[tn] += pcm
+                    term_post_cnt[tn] += 1
                     hp = term_heads[tn]
                     item = (p["peak_score"] or 0, p["id"])
                     if len(hp) < 6:
@@ -741,14 +800,16 @@ class ForensicAnalyzer:
             """
             SELECT id, post_id, author, score, created_ms,
                    comment_parent_id, COALESCE(is_removed, 0), COALESCE(is_deleted, 0),
-                   removal_source, raw_content
+                   removal_source, raw_content, COALESCE(is_edited, 0)
             FROM comments
             WHERE created_ms IS NOT NULL AND created_ms > 0
             """
         ):
-            cid, pid, author, score, cms, parent_id, is_rem, is_del, rem_src, raw_text = r
+            cid, pid, author, score, cms, parent_id, is_rem, is_del, rem_src, raw_text, c_edited = r
             author = author or "[unknown]"
             score = score or 0
+            if cms > dataset_end_ms:
+                dataset_end_ms = cms
             p = self.posts.get(pid)
             day = _day_str(cms)
             week = _week_str(cms)
@@ -760,6 +821,7 @@ class ForensicAnalyzer:
             if author != "[unknown]":
                 day_cmt_authors[day].add(author)
                 week_cmt_authors[week].add(author)
+                a_ts[author].append(cms)
             day_hours[day][hr] += 1
             day_author_cmts[day][author] += 1
 
@@ -768,6 +830,19 @@ class ForensicAnalyzer:
 
             a_cmts[author] += 1
             a_karma[author] += score
+            if parent_id and parent_id > 0:
+                cmt_reply_cnt[parent_id] += 1
+            if not is_rem and not is_del and score <= 0:
+                a_zero_cmts[author] += 1
+            if c_edited:
+                a_edited[author] += 1
+                edit_totals[0] += 1
+                if is_rem:
+                    edit_totals[1] += 1
+            else:
+                edit_totals[2] += 1
+                if is_rem:
+                    edit_totals[3] += 1
             a_threads[author].add(pid)
             a_days[author].add(day)
             a_weeks[author][week] += 1
@@ -776,6 +851,8 @@ class ForensicAnalyzer:
                 a_first_day[author] = day
             if author not in a_last_day or day > a_last_day[author]:
                 a_last_day[author] = day
+            if author not in a_last_ms or cms > a_last_ms[author]:
+                a_last_ms[author] = cms
 
             # Maintain top-10 upvoted non-empty comments per author + narrative & length scan
             if raw_text and not is_rem:
@@ -784,6 +861,10 @@ class ForensicAnalyzer:
                 a_cmt_len_sum[author] += len(raw_text)
                 a_cmt_len_cnt[author] += 1
                 _scan_narrative_text(raw_text, week, day, term_weekly, term_daily, author, term_authors, author_topics)
+
+                # Candidate pool for ratioed/dogpiled comments (downvoted to 0-1 pt; joined with reply count after scan)
+                if score <= 1 and len(raw_text) >= 15:
+                    low_score_cmts[cid] = (score, cms, pid, author, _trunc(raw_text, 360))
 
                 th = a_top_cmts[author]
                 item = (score, cms, cid, pid, raw_text)
@@ -976,6 +1057,16 @@ class ForensicAnalyzer:
             a_sticky_replies_total[replier] += 1
             a_sticky_replies_total[target] += 1
 
+        # Build top 150 ratioed/dogpiled comments (score <= 1 with >= 4 direct replies)
+        ratioed_cmts: list[tuple] = []
+        for cid, (sc, cms, pid, auth, txt) in low_score_cmts.items():
+            rc = cmt_reply_cnt.get(cid, 0)
+            if rc >= 4:
+                ratioed_cmts.append((rc, -sc, cms, cid, pid, auth, sc, txt))
+        ratioed_cmts.sort(reverse=True)
+        ratioed_cmts = ratioed_cmts[:150]
+        low_score_cmts.clear()
+
         return {
             "a_cmts": a_cmts,
             "a_karma": a_karma,
@@ -992,6 +1083,16 @@ class ForensicAnalyzer:
             "a_mod_first_cmts": a_mod_first_cmts,
             "a_first_day": a_first_day,
             "a_last_day": a_last_day,
+            "a_last_ms": a_last_ms,
+            "a_ts": a_ts,
+            "a_zero_cmts": a_zero_cmts,
+            "a_edited": a_edited,
+            "edit_totals": edit_totals,
+            "ratioed_cmts": ratioed_cmts,
+            "term_post_cmts": term_post_cmts,
+            "term_post_score": term_post_score,
+            "term_post_cnt": term_post_cnt,
+            "dataset_end_ms": dataset_end_ms,
             "a_top_cmts": a_top_cmts,
             "a_tail_cmts": a_tail_cmts,
             "a_long_cmts": a_long_cmts,
@@ -1047,7 +1148,7 @@ class ForensicAnalyzer:
     # ------------------------------------------------------------------
     # Clock & batch signals (exact timestamps; immune to hourly snapshot cadence)
     # ------------------------------------------------------------------
-    def compute_clock_signals(self) -> dict[str, dict[str, float]]:
+    def compute_clock_signals(self, precollected_ts: dict[str, list[int]] | None = None) -> dict[str, dict[str, float]]:
         """Per-author scheduling fingerprints from exact post/comment timestamps.
 
         clock_cons  : mean leave-one-out cosine between each busy day's 24h histogram and the rest
@@ -1060,12 +1161,16 @@ class ForensicAnalyzer:
         batch_media : share of <15s batch posts that are image uploads
         """
         H, D = 3_600_000, 86_400_000
-        ts: dict[str, list[int]] = defaultdict(list)
-        for a, ms in self.conn.execute("SELECT author, created_ms FROM comments WHERE author <> '' AND created_ms > 0"):
-            ts[a].append(ms)
+        if precollected_ts is not None:
+            ts = precollected_ts
+        else:
+            ts = defaultdict(list)
+            for a, ms in self.conn.execute("SELECT author, created_ms FROM comments WHERE author <> '' AND created_ms > 0"):
+                ts[a].append(ms)
+            for p in self.posts.values():
+                ts[p["author"]].append(p["created_ms"])
         a_posts: dict[str, list[tuple[int, str, bool]]] = defaultdict(list)
         for p in self.posts.values():
-            ts[p["author"]].append(p["created_ms"])
             dom = (p["domain"] or "").lower()
             is_media = (not dom) or dom.startswith("media.") or dom in ("i.imgur.com", "imgur.com")
             a_posts[p["author"]].append((p["created_ms"], p["link"] or str(p["id"]), is_media))
@@ -1131,7 +1236,8 @@ class ForensicAnalyzer:
     # ------------------------------------------------------------------
     def build_author_profiles(self, cdata: dict[str, Any]) -> list[dict[str, Any]]:
         print("  [5/6] Scoring author profiles (modpet, bot, shill, troll, burner, power) & top comments...")
-        clock_sig = self.compute_clock_signals()
+        clock_sig = self.compute_clock_signals(cdata.get("a_ts"))
+        cdata.pop("a_ts", None)  # free ~2.3M timestamp ints immediately
         site_sticky_rate = sum(1 for p in self.posts.values() if p["is_stickied"]) / max(1, len(self.posts))
         a_posts: Counter[str] = Counter()
         a_stickies: Counter[str] = Counter()
@@ -1183,6 +1289,10 @@ class ForensicAnalyzer:
         a_mod_first = cdata["a_mod_first_cmts"]
         a_first_day = cdata["a_first_day"]
         a_last_day = cdata["a_last_day"]
+        a_last_ms = cdata.get("a_last_ms", {})
+        a_zero_cmts = cdata.get("a_zero_cmts", Counter())
+        a_edited = cdata.get("a_edited", Counter())
+        dataset_end_ms = cdata.get("dataset_end_ms", 0)
         a_top_cmts = cdata["a_top_cmts"]
         a_tail_cmts = cdata["a_tail_cmts"]
         a_long_cmts = cdata["a_long_cmts"]
@@ -1225,6 +1335,11 @@ class ForensicAnalyzer:
             last_day = a_last_day.get(a, self.dataset_end_day)
             lifespan_days = max(1, _days_between(first_day, last_day) + 1)
             gone_days = max(0, _days_between(last_day, self.dataset_end_day))
+            last_ms = a_last_ms.get(a, 0)
+            gone_hours = max(0, int((dataset_end_ms - last_ms) // 3_600_000)) if (dataset_end_ms and last_ms) else gone_days * 24
+            surv_cmts = max(0, cmts_n - a_removed[a])
+            zero_pct = round(100.0 * a_zero_cmts[a] / surv_cmts, 1) if surv_cmts >= 15 else None
+            edit_pct = round(100.0 * a_edited[a] / max(1, cmts_n), 1) if cmts_n >= 10 else 0.0
             appeared_after_start = _days_between(self.dataset_start_day, first_day) >= 10
 
             hrs = a_hours[a]
@@ -1629,6 +1744,9 @@ class ForensicAnalyzer:
                 "last_day": last_day,
                 "lifespan_days": lifespan_days,
                 "gone_days": gone_days,
+                "gone_hours": gone_hours,
+                "zero_pct": zero_pct,
+                "edit_pct": edit_pct,
                 "cmts_per_day": cmts_per_day,
                 "actions_per_day": actions_per_day,
                 "karma": a_karma[a],
@@ -2425,12 +2543,18 @@ class ForensicAnalyzer:
                          "tier": self.priv_map.get(pp["author"], "regular")}
                     )
             sm = story_meta.get(t_name) if t_cat == "Stories" else None
+            tcm = cdata.get("term_post_cmts", Counter()).get(t_name, 0)
+            tsc = cdata.get("term_post_score", Counter()).get(t_name, 0)
+            tpc = cdata.get("term_post_cnt", Counter()).get(t_name, 0)
+            t_ratio = round(100.0 * tcm / max(1, tsc), 1) if tpc >= 5 and tsc >= 50 else None
             narrative_rows.append(
                 {
                     "term": t_name,
                     "category": t_cat,
                     "surge": surge,
                     "recent_hits": recent_hits,
+                    "cmts_per_100pts": t_ratio,
+                    "post_cnt": tpc,
                     "headlines": heads,
                     "matches": (list(sm["phrases"]) + list(sm["names"])) if sm else None,
                     "total": tot_hits,
@@ -2464,6 +2588,7 @@ class ForensicAnalyzer:
                 "tier": a["tier"],
                 "end_state": a["end_state"],
                 "gone_days": a["gone_days"],
+                "gone_hours": a.get("gone_hours", a["gone_days"] * 24),
                 "first_day": a["first_day"],
                 "last_day": a["last_day"],
                 "posts": a["posts"],
@@ -2484,11 +2609,103 @@ class ForensicAnalyzer:
                 "burner_reasons": a["burner_reasons"][:1],
             }
 
+        # Auto-annotate top volume/nuke spike days on the Overview daily chart with that day's standout story
+        spike_notes: dict[str, str] = {}
+        if len(calendar_days) >= 14:
+            day_idx_map = {d["day"]: i for i, d in enumerate(calendar_days)}
+            # Score each day's spike intensity vs 14-day local median
+            c_vals = [d["comments"] for d in calendar_days]
+            n_vals = [d["nukes"] for d in calendar_days]
+            scored_days = []
+            for i, d in enumerate(calendar_days):
+                lo, hi = max(0, i - 7), min(len(calendar_days), i + 8)
+                med_c = _median(c_vals[lo:hi]) or 1.0
+                med_n = max(20.0, _median(n_vals[lo:hi]) or 20.0)
+                c_ratio = d["comments"] / max(1.0, med_c)
+                n_ratio = d["nukes"] / med_n
+                score = max(c_ratio, 0.85 * n_ratio)
+                if c_ratio >= 1.28 or (n_ratio >= 2.6 and d["nukes"] >= 140):
+                    scored_days.append((score, i, d["day"], n_ratio > c_ratio))
+            scored_days.sort(reverse=True)
+            picked_idx: list[int] = []
+            for _sc, idx, day_s, is_nuke_spike in scored_days:
+                if any(abs(idx - pi) < 10 for pi in picked_idx):
+                    continue
+                if "2026-11-02" <= day_s <= "2026-11-06":
+                    spike_notes[day_s] = "Election Week"
+                    picked_idx.append(idx)
+                else:
+                    # Find strongest peaking Story (or fallback term) on that day
+                    best_lbl = None
+                    best_z = 0.0
+                    for nr in narrative_rows:
+                        dc = nr["day_counts"]
+                        if idx >= len(dc) or dc[idx] < 15:
+                            continue
+                        avg_d = max(1.0, nr["total"] / max(1, len(dc)))
+                        z = dc[idx] / avg_d * (1.6 if nr["category"] == "Stories" else 1.0)
+                        if z > best_z:
+                            best_z = z
+                            best_lbl = nr["term"]
+                    if best_lbl:
+                        lbl = best_lbl[:18] + ("…" if len(best_lbl) > 18 else "")
+                        spike_notes[day_s] = f"{lbl} (nukes)" if is_nuke_spike else lbl
+                        picked_idx.append(idx)
+                if len(picked_idx) >= 7:
+                    break
+
+        # Ratioed / dogpiled comments (0-1 pt with heaviest reply storms) & sitewide edit stats for Comments Hub
+        controversial_comments = [
+            {
+                "id": cid,
+                "post_id": pid,
+                "post_uuid": self.posts[pid]["uuid"] if pid in self.posts else "",
+                "post_title": _trunc(self.posts[pid]["title"], 90) if pid in self.posts else "",
+                "is_sticky_post": bool(self.posts[pid]["is_stickied"]) if pid in self.posts else False,
+                "author": auth,
+                "tier": self.priv_map.get(auth, "regular"),
+                "day": _day_str(cms),
+                "month": _day_str(cms)[:7],
+                "score": sc,
+                "replies": rc,
+                "text": txt,
+            }
+            for rc, _nsc, cms, cid, pid, auth, sc, txt in cdata.get("ratioed_cmts", [])[:120]
+        ]
+        et = cdata.get("edit_totals", [0, 0, 0, 0])
+        top_editors = sorted(
+            [a for a in all_profs if a["comments"] >= 40 and (a.get("edit_pct") or 0) >= 5.0],
+            key=lambda a: (-a["edit_pct"], -a["comments"]),
+        )[:40]
+        edit_stats = {
+            "edited": et[0],
+            "edited_removed": et[1],
+            "edited_rem_pct": round(100.0 * et[1] / max(1, et[0]), 2),
+            "unedited": et[2],
+            "unedited_removed": et[3],
+            "unedited_rem_pct": round(100.0 * et[3] / max(1, et[2]), 2),
+            "edit_rate_pct": round(100.0 * et[0] / max(1, et[0] + et[2]), 2),
+            "top_editors": [
+                {
+                    "author": a["author"],
+                    "tier": a["tier"],
+                    "end_state": a["end_state"],
+                    "gone_days": a["gone_days"],
+                    "gone_hours": a.get("gone_hours", a["gone_days"] * 24),
+                    "comments": a["comments"],
+                    "edit_pct": a["edit_pct"],
+                    "rem_rate": a["rem_rate"],
+                }
+                for a in top_editors
+            ],
+        }
+
         # Lean core.json for instant, ultra-low-bandwidth GitHub Pages boot
         core_manifest = {
             "generated_at": datetime.now(tz=timezone.utc).isoformat(),
             "date_range": {"start": all_days[0], "end": all_days[-1]},
             "weeks": self.all_weeks,
+            "spike_notes": spike_notes,
             "totals": {
                 "posts": len(self.posts),
                 "comments": sum(d["comments"] for d in calendar_days),
@@ -2562,6 +2779,8 @@ class ForensicAnalyzer:
         }
         comments_hub_payload = {
             "top_comments": top_comments_global,
+            "controversial_comments": controversial_comments,
+            "edit_stats": edit_stats,
         }
         ops_payload = {
             "moderators": mod_roster,
