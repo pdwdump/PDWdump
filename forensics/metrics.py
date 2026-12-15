@@ -10,11 +10,11 @@ Reads pdw2's patriots.db (read-only) and computes:
      - burner (short-lived high-intensity accounts)
      - power (organic high-volume community regulars)
      - regular
-  2. End-of-life status for inactive accounts (dark >= 14d):
+  2. End-of-life status for inactive accounts (dark >= 15d):
      - banned (final comments wiped by nuke/moderator)
      - muzzled (final comments caught by communityFilter / Pending shadowban)
      - silent (cleanly stopped posting/commenting without ban/filter signature)
-     - active (seen within last 14d)
+     - active (seen within last 15d)
   3. Platform Vitality & Decline series (weekly & monthly volume, unique authors, post/comment score decay, churn)
   4. Domain ecosystem & X/Twitter @handle extraction + single-source shill mapping
   5. Per-author All-Time Top Upvoted Comments (with full text!) & Top Posts sharded into 16 hash buckets
@@ -1408,7 +1408,7 @@ class ForensicAnalyzer:
                 nuked_now = all(x[1] for x in tail[:newest_nuke])
             if nuked_now:
                 end_state = "banned"
-            elif gone_days < 10:
+            elif gone_days < 15:
                 end_state = "active"
             elif (
                 tail_nuke_mod >= 3

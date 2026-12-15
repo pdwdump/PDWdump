@@ -56,6 +56,7 @@ export function closeDrawer() {
   backdrop().classList.add("hidden");
   drawer().classList.add("hidden");
   drawer().classList.remove("compare-mode");
+  document.body.classList.remove("drawer-open");
   if (drawerLink) setDrawerLink(null);
 }
 
@@ -66,6 +67,7 @@ function openShell(titleHtml, compare = false, showCopy = true) {
   drawer().classList.toggle("compare-mode", !!compare);
   backdrop().classList.remove("hidden");
   drawer().classList.remove("hidden");
+  document.body.classList.add("drawer-open");
 }
 
 export async function openAuthorDrawer(authorName) {

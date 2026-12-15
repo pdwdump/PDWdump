@@ -59,7 +59,7 @@ export function createModerationView(ctx, nav) {
       <div class="kpi-label" style="margin-bottom:6px">Weekly removals by type (bars) and overall removal rate (line)</div>
       <div class="chart-box"><canvas id="mdTrendChart"></canvas></div>
       <div class="muted" style="font-size:11.5px;margin-top:8px">The final week is partial. "Pending" removal states are folded into their type.</div>
-      <div class="grid-2" style="margin-top:14px;align-items:start;grid-template-columns:2fr 1fr">
+      <div class="grid-2 grid-2-wide-left" style="margin-top:14px;align-items:start">
         <div>
           <div class="kpi-label" style="margin-bottom:6px">Week by week</div>
           <div id="mdWeeks"></div>
@@ -242,7 +242,7 @@ export function createModerationView(ctx, nav) {
       ${callout(
         `Tracks what confirmed <b>banned / nuked</b> accounts were doing in their final 48 hours before going dark (${fmtInt(bt.preban_docs || 0)} surviving pre-ban comments). Threads with 3+ soon-to-be-banned accounts highlight ban-wave flashpoints; words are ranked by over-representation vs. the sitewide comment baseline.`
       )}
-      <div class="grid-2" style="align-items:start;grid-template-columns:1.5fr 1fr;margin-bottom:14px">
+      <div class="grid-2 grid-2-3-2" style="align-items:start;margin-bottom:14px">
         <div>
           <div class="kpi-label" style="margin-bottom:6px">Ban-wave flashpoint threads (3+ accounts banned within 48h of commenting)</div>
           <div id="btThreads"></div>
@@ -319,7 +319,7 @@ export function createModerationView(ctx, nav) {
         true
       )}
       <div class="chart-box-sm"><canvas id="mdAgeChart"></canvas></div>
-      <div class="grid-2" style="margin-top:14px;align-items:start;grid-template-columns:1fr 2fr">
+      <div class="grid-2 grid-2-wide-right" style="margin-top:14px;align-items:start">
         <div>
           <div class="kpi-label" style="margin-bottom:6px">By account age</div>
           <div class="table-wrap"><table class="data">

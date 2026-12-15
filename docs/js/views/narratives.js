@@ -146,8 +146,9 @@ export function createNarrativesView(ctx, nav) {
     const days = nar.days || [];
     const idx = days.map((d, i) => (ctx.inSpan(d) ? i : -1)).filter((i) => i >= 0);
     if (!idx.length) return;
-    const labelW = 170, rowH = 15, top = 22;
-    const W = cv.parentElement.clientWidth;
+    const W = Math.max(280, cv.parentElement.clientWidth);
+    const compact = W < 540;
+    const labelW = compact ? 112 : 170, rowH = compact ? 20 : 15, top = 22;
     const H = top + stories.length * rowH + 4;
     const dpr = window.devicePixelRatio || 1;
     cv.width = W * dpr; cv.height = H * dpr;
@@ -184,8 +185,9 @@ export function createNarrativesView(ctx, nav) {
         g.fillRect(0, y, W, rowH);
       }
       g.fillStyle = sel ? "#f59e0b" : "#cbd5e1";
-      g.font = "11px 'IBM Plex Sans', sans-serif";
-      g.fillText(t.term.length > 24 ? t.term.slice(0, 23) + "…" : t.term, 4, y + 11);
+      g.font = compact ? "10.5px 'IBM Plex Sans', sans-serif" : "11px 'IBM Plex Sans', sans-serif";
+      const maxChars = compact ? 15 : 24;
+      g.fillText(t.term.length > maxChars ? t.term.slice(0, maxChars - 1) + "…" : t.term, 4, y + Math.round(rowH * 0.72));
       if (!mx) return;
       idx.forEach((di, k) => {
         const v = (dr[di] || 0) / mx;
@@ -202,7 +204,7 @@ export function createNarrativesView(ctx, nav) {
       if (r < 0 || r >= stories.length || k < 0 || k >= idx.length) { tip.style.display = "none"; return; }
       const t = stories[r], di = idx[k];
       tip.style.display = "block";
-      tip.style.left = Math.min(W - 230, x + 12) + "px";
+      tip.style.left = Math.max(4, Math.min(W - 230, x + 12)) + "px";
       tip.style.top = y + 12 + "px";
       tip.innerHTML = `<b>${esc(t.term)}</b><br>${days[di]}: ${fmtInt((t.day_counts || [])[di] || 0)} mentions<br><span class="muted">peak ${esc(t.peak_day)} · ${fmtInt(t.total)} total</span>`;
     };

@@ -2,7 +2,8 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0a0d12" />
   <link rel="icon" href="favicon.ico" sizes="any" />
   <link rel="icon" type="image/png" href="icon.png" sizes="192x192" />
   <link rel="apple-touch-icon" href="icon.png" />
@@ -17,6 +18,7 @@
 <body>
   <header class="topbar">
     <div class="topbar-inner">
+      <button id="mobileNavBtn" class="mobile-nav-btn" type="button" aria-label="Open navigation menu" aria-expanded="false">☰</button>
       <div class="brand" id="brandHome" title="Return to Overview">
         <img class="brand-logo" src="icon.png" alt="" width="26" height="26" /><span class="brand-mark">PDWdump</span>
         <span class="brand-sub" id="dateRangeBadge">loading…</span>
@@ -41,8 +43,13 @@
   </header>
 
   <div class="workspace-shell">
-    <!-- Persistent Left Forensic Navigation Sidebar -->
-    <aside class="sidebar" aria-label="Forensic views">
+    <!-- Persistent Left Forensic Navigation Sidebar (slide-over drawer on mobile) -->
+    <div id="sidebarBackdrop" class="sidebar-backdrop hidden"></div>
+    <aside class="sidebar" id="sidebar" aria-label="Forensic views">
+      <div class="sidebar-mobile-head">
+        <span class="brand-mark">PDWdump</span>
+        <button id="mobileNavClose" class="icon-btn" type="button" aria-label="Close navigation">✕</button>
+      </div>
       <div class="nav-group">
         <div class="nav-group-label">Platform</div>
         <button class="side-btn active" data-view="overview">

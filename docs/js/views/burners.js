@@ -91,12 +91,12 @@ export function createBurnersView(ctx, nav) {
             <div class="kpi-tile">
               <div class="kpi-label">Silent Walkaways${spanBadge}</div>
               <div class="kpi-val">${fmtInt(ec.silent || 0)}</div>
-              <div class="kpi-note">${fullSpan ? "dark ≥10d with clean unbanned tail" : "went dark within span"}</div>
+              <div class="kpi-note">${fullSpan ? "dark ≥15d with clean unbanned tail" : "went dark within span"}</div>
             </div>
             <div class="kpi-tile">
               <div class="kpi-label">Still Active Profiled${spanBadge}</div>
               <div class="kpi-val" style="color:var(--emerald)">${fmtInt(ec.active || 0)}</div>
-              <div class="kpi-note">seen within last 10 days</div>
+              <div class="kpi-note">seen within last 15 days</div>
             </div>
           </div>
 

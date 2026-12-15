@@ -298,14 +298,36 @@ async function boot() {
         sb.addEventListener("click", () => {
           v.setSubtab(sb.dataset.sub);
           renderSidebarSubtabs();
+          closeMobileNav();
         });
       });
       activeBtn.insertAdjacentElement("afterend", list);
     }
 
+    // Mobile Navigation Drawer
+    const sidebarEl = document.getElementById("sidebar");
+    const sidebarBackdrop = document.getElementById("sidebarBackdrop");
+    const mobileNavBtn = document.getElementById("mobileNavBtn");
+    const mobileNavClose = document.getElementById("mobileNavClose");
+    function setMobileNav(open) {
+      if (!sidebarEl) return;
+      sidebarEl.classList.toggle("open", open);
+      sidebarBackdrop?.classList.toggle("hidden", !open);
+      document.body.classList.toggle("mobile-nav-open", open);
+      mobileNavBtn?.setAttribute("aria-expanded", open ? "true" : "false");
+    }
+    const closeMobileNav = () => setMobileNav(false);
+    mobileNavBtn?.addEventListener("click", () => setMobileNav(!sidebarEl?.classList.contains("open")));
+    mobileNavClose?.addEventListener("click", closeMobileNav);
+    sidebarBackdrop?.addEventListener("click", closeMobileNav);
+    window.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && sidebarEl?.classList.contains("open")) closeMobileNav();
+    });
+
     // Global Date Range Bar (persistent across all views)
     const MONTH_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
     const spanBarEl = document.getElementById("globalSpanBar");
+    let spanBarExpanded = false;
 
     function applySpanPreset(preset) {
       ctx.span.preset = preset;
@@ -328,35 +350,52 @@ async function boot() {
       if (!spanBarEl) return;
       spanBarEl.classList.remove("hidden");
       const spanDaysCount = allDays.filter((d) => d.day >= ctx.span.from && d.day <= ctx.span.to).length;
+      const spanSummaryText =
+        ctx.span.preset === "all"
+          ? `All (${spanDaysCount}d)`
+          : ctx.span.preset === "custom"
+            ? `${ctx.span.from.slice(5)} → ${ctx.span.to.slice(5)} (${spanDaysCount}d)`
+            : `${ctx.span.preset} (${spanDaysCount}d)`;
       spanBarEl.innerHTML = `
-        <div class="span-group">
-          <span class="mono muted" style="font-size:11px;text-transform:uppercase;letter-spacing:.06em">Span</span>
-          <div class="seg-bar" id="gPresetBar">
-            ${[
-              ["all", "All"],
-              ["30d", "30d"],
-              ["14d", "14d"],
-              ["7d", "7d"],
-            ]
-              .map(([k, lbl]) => `<button class="seg-btn ${ctx.span.preset === k ? "active" : ""}" data-preset="${k}">${lbl}</button>`)
-              .join("")}
-          </div>
-          <div class="seg-bar" id="gMonthBar">
-            ${core.months
-              .map((ym) => {
-                const mIdx = Number(ym.slice(5, 7)) - 1;
-                return `<button class="seg-btn ${ctx.span.preset === ym ? "active" : ""}" data-preset="${ym}">${MONTH_SHORT[mIdx]}</button>`;
-              })
-              .join("")}
-          </div>
+        <div class="span-mobile-summary">
+          <span class="mono muted" style="font-size:11px">SPAN <b style="color:var(--ink)">${esc(spanSummaryText)}</b></span>
+          <button type="button" class="btn btn-sm span-toggle-btn" id="gSpanToggle">${spanBarExpanded ? "Done ▴" : "Filter ▾"}</button>
         </div>
-        <div class="span-group">
-          <input type="date" id="gFrom" class="input" value="${ctx.span.from}" min="${minDay}" max="${maxDay}" />
-          <span class="muted">→</span>
-          <input type="date" id="gTo" class="input" value="${ctx.span.to}" min="${minDay}" max="${maxDay}" />
-          <span class="mono muted" style="font-size:11px">${spanDaysCount}d</span>
+        <div class="span-controls-body ${spanBarExpanded ? "open" : ""}">
+          <div class="span-group">
+            <span class="mono muted span-lbl-desktop" style="font-size:11px;text-transform:uppercase;letter-spacing:.06em">Span</span>
+            <div class="seg-bar" id="gPresetBar">
+              ${[
+                ["all", "All"],
+                ["30d", "30d"],
+                ["14d", "14d"],
+                ["7d", "7d"],
+              ]
+                .map(([k, lbl]) => `<button class="seg-btn ${ctx.span.preset === k ? "active" : ""}" data-preset="${k}">${lbl}</button>`)
+                .join("")}
+            </div>
+            <div class="seg-bar span-month-bar" id="gMonthBar">
+              ${core.months
+                .map((ym) => {
+                  const mIdx = Number(ym.slice(5, 7)) - 1;
+                  return `<button class="seg-btn ${ctx.span.preset === ym ? "active" : ""}" data-preset="${ym}">${MONTH_SHORT[mIdx]}</button>`;
+                })
+                .join("")}
+            </div>
+          </div>
+          <div class="span-group span-date-group">
+            <input type="date" id="gFrom" class="input" value="${ctx.span.from}" min="${minDay}" max="${maxDay}" />
+            <span class="muted">→</span>
+            <input type="date" id="gTo" class="input" value="${ctx.span.to}" min="${minDay}" max="${maxDay}" />
+            <span class="mono muted" style="font-size:11px">${spanDaysCount}d</span>
+          </div>
         </div>
       `;
+
+      spanBarEl.querySelector("#gSpanToggle")?.addEventListener("click", () => {
+        spanBarExpanded = !spanBarExpanded;
+        renderGlobalSpanBar();
+      });
 
       const onSpanChange = () => {
         renderGlobalSpanBar();
@@ -564,12 +603,21 @@ async function boot() {
     views.comments = createCommentsView(ctx, nav);
 
     document.querySelectorAll(".side-btn").forEach((b) => {
-      b.addEventListener("click", () => switchView(b.dataset.view));
+      b.addEventListener("click", () => {
+        closeMobileNav();
+        switchView(b.dataset.view);
+      });
     });
     document.querySelectorAll(".legend-item[data-tax-tab]").forEach((item) => {
-      item.addEventListener("click", () => nav.openUsersSubtab(item.dataset.taxTab));
+      item.addEventListener("click", () => {
+        closeMobileNav();
+        nav.openUsersSubtab(item.dataset.taxTab);
+      });
     });
-    document.getElementById("brandHome").addEventListener("click", () => switchView("overview"));
+    document.getElementById("brandHome").addEventListener("click", () => {
+      closeMobileNav();
+      switchView("overview");
+    });
 
     const tagBox = document.getElementById("toggleTags");
     const savedTags = localStorage.getItem("pdw3_tags");
@@ -814,7 +862,7 @@ async function boot() {
             const idx = flat.length;
             flat.push({ kind: "post", val: p });
             return `<div class="qs-item" data-qi="${idx}">
-              <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:300px" title="${esc(p.title)}">
+              <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:1" title="${esc(p.title)}">
                 <span class="qs-kind ${p.is_stickied ? "qs-k-topic" : "qs-k-dom"}">${p.is_stickied ? "sticky" : "post"}</span>
                 ${esc(p.title)}
               </span>

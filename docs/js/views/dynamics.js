@@ -195,7 +195,7 @@ export function createDynamicsView(ctx, nav) {
         ${kpi("Top-level comments answered", `${D.toplevel_reply_rate}%`, "received at least one reply")}
         ${kpi("Deeper than 5 levels", `${D.depth.filter((x) => x.d > 5).reduce((s, x) => s + x.pct, 0).toFixed(1)}%`, "of all comments")}
       </div>
-      <div class="grid-2" style="align-items:start;grid-template-columns:2fr 1fr">
+      <div class="grid-2 grid-2-wide-left" style="align-items:start">
         <div>
           <div class="kpi-label" style="margin-bottom:6px">Comments by nesting depth (1 = top-level)</div>
           <div class="chart-box-sm"><canvas id="dyDepthChart"></canvas></div>
@@ -226,7 +226,7 @@ export function createDynamicsView(ctx, nav) {
       ${callout(
         `Because patriots.win does not expose raw downvote counts, <b>comment-to-score ratio</b> (<code>comments / score</code> on threads with 25+ comments) is the clearest signal of a flame-war or pile-on: high-ratio posts attract heavy arguing without matching upvotes.`
       )}
-      <div class="grid-2" style="align-items:start;grid-template-columns:1fr 1.6fr;margin-bottom:14px">
+      <div class="grid-2 grid-2-2-3" style="align-items:start;margin-bottom:14px">
         <div>
           <div class="kpi-label" style="margin-bottom:6px">Comments per 100 post points, by content type</div>
           <div class="chart-box-sm"><canvas id="dyDownTypeChart"></canvas></div>

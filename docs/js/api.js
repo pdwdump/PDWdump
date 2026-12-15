@@ -564,7 +564,7 @@ export function privPill(tier) {
 
 export function endStateBadge(endState, goneDays = 0, goneHours = null) {
   if (!endState || endState === "active") {
-    return `<span class="pill state-active" title="Active within last 10 days">active</span>`;
+    return `<span class="pill state-active" title="Active within last 15 days">active</span>`;
   }
   const dur = goneHours != null && goneHours < 48 ? (goneHours < 1 ? "<1h" : `${goneHours}h`) : `${goneDays}d`;
   if (endState === "banned") {
